@@ -11,7 +11,7 @@ Specs under *Layout* are tested with pytest. Every other spec describes what the
 
 ## Index
 
-- [D] **GH-INDEX-001**: The `forge-github-gh` `SKILL.md` shall list each reference file with the role and the modes that use it: `references/issues.md` for `forge-scout` in `PRE_PLAN`, `TRIAGE`, and `IDEA`; `references/pulls.md` for `forge-scout` in `PR_FETCH`; `references/ci.md` for `forge-scout` in `CI_WATCH` and `CI_RERUN`.
+- [D] **GH-INDEX-001**: The `forge-github-gh` `SKILL.md` shall list each reference file with the role and the modes that use it: `references/issues.md` for `forge-scout` in `PRE_PLAN`, `TRIAGE`, and `IDEA`; `references/pulls.md` for `forge-scout` in `PR_FETCH`; `references/ci.md` for `forge-scout` in `CI_WATCH` and `CI_RERUN`; `references/issues.md` for `forge-reporter` in `send` in the idea and triage flows; `references/pulls.md` for `forge-reporter` in `draft` in the build flow and in `send` in the build and PR review flows.
 - [D] **GH-INDEX-002**: The `forge-github-gh` `SKILL.md` shall tell the role to read a reference file, from the `references/` directory beside `SKILL.md`, before running any of its commands, and to read only the reference files its mode uses.
 
 ## Shared rules
@@ -23,6 +23,7 @@ Specs under *Layout* are tested with pytest. Every other spec describes what the
 - [D] **GH-RULE-005**: The `forge-github-gh` `SKILL.md` shall tell the role for a read, to pass `gh api` no method other than `GET` and none of `-f`, `-F`, `--raw-field`, `--field`, or `--input`, and not to call `gh api graphql`.
 - [D] **GH-RULE-006**: The `forge-github-gh` `SKILL.md` shall tell the role to pass text a command sends (a body, a comment, a review) from a file in the session scratchpad (`--body-file`, `--input`), never inline.
 - [D] **GH-RULE-007**: The `forge-github-gh` `SKILL.md` shall tell the role that a command about an issue or pull request known by its URL takes the repository from that URL (the URL itself, or the owner and repository in a `gh api` path), that every other command acting on a repository passes `-R <org>/<repo>` with `<org>`/`<repo>` from `identity.org`/`identity.repo`, and that `-R` goes after the command's subcommand words (`gh run rerun <id> -R <org>/<repo>`), never between `gh` and them.
+- [D] **GH-RULE-008**: The `forge-github-gh` `SKILL.md` shall tell the role to pass a title, which `gh pr create`, `gh pr edit`, and `gh issue create` take only inline (`--title`), in single quotes with each `'` in it written `'\''`.
 
 ## Issues
 
@@ -30,12 +31,23 @@ Specs under *Layout* are tested with pytest. Every other spec describes what the
 - [D] **GH-ISS-002**: The `forge-github-gh` `references/issues.md` shall find an issue's linked issues and pull requests in the `cross-referenced` and `connected` events of `gh api --paginate repos/<owner>/<repo>/issues/<number>/timeline`, with `<owner>`, `<repo>`, and `<number>` taken from the issue's `url`, and read each by its URL, an issue as in GH-ISS-001 and a pull request as in GH-ISS-004.
 - [D] **GH-ISS-003**: The `forge-github-gh` `references/issues.md` shall search related issues with `gh issue list -R <org>/<repo> --search '<terms>' --state all --limit 20 --json number,title,state,url` and related pull requests with `gh pr list -R <org>/<repo> --search '<terms>' --state all --limit 20 --json number,title,state,url`, with `<org>`/`<repo>` from `identity.org`/`identity.repo` and `<terms>` holding no `'`.
 - [D] **GH-ISS-004**: The `forge-github-gh` `references/issues.md` shall read a linked or found pull request with `gh pr view <url> --json number,title,body,state,url`.
+- [D] **GH-ISS-005**: The `forge-github-gh` `references/issues.md` shall file an issue with `gh issue create -R <org>/<repo> --title '<title>' --body-file <file>`, with `<org>`/`<repo>` from `identity.org`/`identity.repo`, and take the new issue's URL from what it prints.
+- [D] **GH-ISS-006**: The `forge-github-gh` `references/issues.md` shall comment on an issue with `gh issue comment <url> --body-file <file>`, with the issue's URL, and take the new comment's URL from what it prints.
+- [D] **GH-ISS-007**: The `forge-github-gh` `references/issues.md` shall find an issue filed with a marker with `gh issue list -R <org>/<repo> --state all --limit 100 --json number,body,url --jq '[.[] | select((.body // "") | contains("<marker>"))]'`, with `<org>`/`<repo>` from `identity.org`/`identity.repo`, and without `--search`.
+- [D] **GH-ISS-008**: The `forge-github-gh` `references/issues.md` shall find a comment posted with a marker with `gh api --paginate repos/<owner>/<repo>/issues/<number>/comments --jq '.[] | select((.body // "") | contains("<marker>")) | {body, html_url}'`, with `<owner>`, `<repo>`, and `<number>` taken from the issue's URL.
+- [D] **GH-ISS-009**: The `forge-github-gh` `references/issues.md` shall state that `<marker>` holds no `'` or `"`.
+- [D] **GH-ISS-010**: The `forge-github-gh` `references/issues.md` shall hold no command that changes anything on GitHub other than those of GH-ISS-005 and GH-ISS-006.
 
 ## Pull requests
 
 - [D] **GH-PR-001**: The `forge-github-gh` `references/pulls.md` shall read a pull request with `gh pr view <ref> --json number,title,body,author,baseRefName,headRefName,headRefOid,files,url` and its diff with `gh pr diff <ref>`, adding `-R <org>/<repo>` from `identity.org`/`identity.repo` to both when `<ref>` is a bare number rather than a URL.
 - [D] **GH-PR-002**: The `forge-github-gh` `references/pulls.md` shall read a pull request's review comments and reviews with `gh api --paginate --slurp` REST reads of `repos/<owner>/<repo>/pulls/<number>/comments` and `repos/<owner>/<repo>/pulls/<number>/reviews`, with `<owner>`, `<repo>`, and `<number>` taken from the pull request's `url`, merged into one JSON object `{"comments": [...], "reviews": [...]}`.
 - [D] **GH-PR-003**: The `forge-github-gh` `references/pulls.md` shall read the authenticated user's login with `gh api user --jq .login`.
+- [D] **GH-PR-004**: The `forge-github-gh` `references/pulls.md` shall find the open pull request from a branch with `gh pr list -R <org>/<repo> --head <branch> --state open --json number,title,body,url`, with `<org>`/`<repo>` from `identity.org`/`identity.repo`.
+- [D] **GH-PR-005**: The `forge-github-gh` `references/pulls.md` shall create a pull request with `gh pr create -R <org>/<repo> --base <base> --head <head> --title '<title>' --body-file <file>`, with `<org>`/`<repo>` from `identity.org`/`identity.repo`, and take the new pull request's URL from what it prints.
+- [D] **GH-PR-006**: The `forge-github-gh` `references/pulls.md` shall update a pull request with `gh pr edit <number> -R <org>/<repo> --title '<title>' --body-file <file>`, with `<org>`/`<repo>` from `identity.org`/`identity.repo`, and take the pull request's URL from what it prints.
+- [D] **GH-PR-007**: The `forge-github-gh` `references/pulls.md` shall submit a review with `gh api repos/<owner>/<repo>/pulls/<number>/reviews -X POST --input <file> --jq .html_url`, with `<owner>`, `<repo>`, and `<number>` taken from the pull request's `url` and the file holding the JSON object `{"commit_id", "event", "body", "comments"}`, and take the review's URL from the `html_url` it prints.
+- [D] **GH-PR-008**: The `forge-github-gh` `references/pulls.md` shall hold no command that changes anything on GitHub other than those of GH-PR-005, GH-PR-006, and GH-PR-007.
 
 ## CI runs
 

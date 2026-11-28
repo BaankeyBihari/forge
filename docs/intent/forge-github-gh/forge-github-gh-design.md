@@ -55,10 +55,10 @@ It also states the rules every `gh` call shares:
 - **Search related issues and pull requests**: `gh issue list -R <org>/<repo> --search '<terms>' --state all --limit 20 --json number,title,state,url` for issues and `gh pr list -R <org>/<repo> --search '<terms>' --state all --limit 20 --json number,title,state,url` for pull requests, with `identity.org`/`identity.repo`. The terms hold no `'`, so the single quotes around them hold.
 - **File an issue**: `gh issue create -R <org>/<repo> --title '<title>' --body-file <file>`, with `identity.org`/`identity.repo`. It prints the new issue's URL.
 - **Comment on an issue**: `gh issue comment <url> --body-file <file>`, with the issue's URL. It prints the new comment's URL.
-- **Find an issue filed with a marker**: `gh issue list -R <org>/<repo> --state all --limit 100 --json number,body,url --jq '[.[] | select(.body | contains("<marker>"))]'`, with `identity.org`/`identity.repo`: of the repository's 100 latest issues, open or closed, those whose body holds `<marker>`. Without `--search`, `gh issue list` lists the repository's issues directly, so an issue filed a moment ago is among them.
-- **Find a comment posted with a marker**: `gh api --paginate repos/<owner>/<repo>/issues/<number>/comments --jq '.[] | select(.body | contains("<marker>")) | {body, html_url}'`, with the owner, repository, and number from the issue's URL: one JSON object per comment whose body holds `<marker>`.
+- **Find an issue filed with a marker**: `gh issue list -R <org>/<repo> --state all --limit 100 --json number,body,url --jq '[.[] | select((.body // "") | contains("<marker>"))]'`, with `identity.org`/`identity.repo`: of the repository's 100 latest issues, open or closed, those whose body holds `<marker>`. Without `--search`, `gh issue list` lists the repository's issues directly, so an issue filed a moment ago is among them.
+- **Find a comment posted with a marker**: `gh api --paginate repos/<owner>/<repo>/issues/<number>/comments --jq '.[] | select((.body // "") | contains("<marker>")) | {body, html_url}'`, with the owner, repository, and number from the issue's URL: one JSON object per comment whose body holds `<marker>`.
 
-`<marker>` holds no `'` or `"`, so the quotes around the filter hold. Filing an issue and commenting on one are the file's only writes.
+`<marker>` holds no `'` or `"`, so the quotes around the filter hold. `(.body // "")` reads an issue or comment with no body as empty text, so `contains` does not fail on it. Filing an issue and commenting on one are the file's only writes.
 
 ### `references/pulls.md`
 
