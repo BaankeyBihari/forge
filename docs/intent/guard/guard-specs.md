@@ -1,6 +1,6 @@
 # Guard — EARS Specs
 
-Design: `guard-design.md`. Implementation: `reference/scripts/guard_core.py` (decisions) and `claude/hooks/guard_paths.py` (Claude Code adapter).
+Design: `guard-design.md`. Implementation: `reference/scripts/guard_core.py` (decisions), `claude/hooks/guard_paths.py` (Claude Code adapter), and `reference/trackers.json` (tracker index).
 
 ## Scope
 
@@ -41,22 +41,37 @@ Design: `guard-design.md`. Implementation: `reference/scripts/guard_core.py` (de
 - [x] **GUARD-WRITE-005**: `guard_core.py` shall allow a write under the active workstream's `scout/` directory only to `forge-scout`, and under its `council/` directory only to `forge-council`.
 - [x] **GUARD-WRITE-009**: `guard_core.py` shall allow a write to the active workstream's `envelopes/<dispatch_id>.json` only when `<dispatch_id>` equals `lifecycle.dispatched.dispatch_id` and the agent equals `lifecycle.dispatched.agent`.
 - [x] **GUARD-WRITE-006**: `guard_core.py` shall allow a write under the hook input's `scratchpad_dir` to every Forge agent whose name does not start with `forge-council-`.
-- [x] **GUARD-WRITE-007**: If a write target is not covered by GUARD-WRITE-002 through GUARD-WRITE-006 or GUARD-WRITE-009, then `guard_core.py` shall block it with `BOUNDARY_VIOLATION`.
+- [ ] **GUARD-WRITE-010**: `guard_core.py` shall allow a write to the active workstream's `proposal.md` beside `state.json` only when the agent is `forge-planner`, `lifecycle.dispatched.agent` is `forge-planner`, and `lifecycle.dispatched.mode` is `propose`.
+- [ ] **GUARD-WRITE-011**: While the active workstream's `identity.flow` is `idea` or `triage`, if a write target is inside the active workstream's worktree, then `guard_core.py` shall block it with `BOUNDARY_VIOLATION` for every agent, whatever the target's path class.
+- [ ] **GUARD-WRITE-007**: If a write target is not covered by GUARD-WRITE-002 through GUARD-WRITE-006, GUARD-WRITE-009, or GUARD-WRITE-010, then `guard_core.py` shall block it with `BOUNDARY_VIOLATION`.
 - [x] **GUARD-WRITE-008**: `guard_core.py` shall block every write by an agent whose name starts with `forge-council-`.
 
 ## Commands
 
-- [x] **GUARD-CMD-001**: For `Bash` calls, `guard_core.py` shall split the command on `;`, `&&`, `||`, `|`, and newlines, tokenize each part with shell rules, skip leading `VAR=value` words and a leading `env` command with its options and assignments, and check each part whose command word is `git` or `gh`, comparing every command word (including `env`, `sh`, `bash`, and `zsh`) by its basename.
-- [x] **GUARD-CMD-010**: When a command part's command word is `sh`, `bash`, or `zsh` and it has an option cluster containing `c`, `guard_core.py` shall check that option's command-string argument as a command under GUARD-CMD-001 through GUARD-CMD-009.
+- [ ] **GUARD-CMD-001**: For `Bash` calls, `guard_core.py` shall split the command on `;`, `&&`, `||`, `|`, and newlines, tokenize each part with shell rules, skip leading `VAR=value` words and a leading `env` command with its options and assignments, and check each part whose command word is `git`, `gh`, or the first word of a write command in the tracker index, comparing every command word (including `env`, `sh`, `bash`, and `zsh`) by its basename.
+- [ ] **GUARD-CMD-010**: When a command part's command word is `sh`, `bash`, or `zsh` and it has an option cluster containing `c`, `guard_core.py` shall check that option's command-string argument as a command under every GUARD-CMD spec.
 - [x] **GUARD-CMD-011**: When identifying a `git` subcommand, `guard_core.py` shall skip git's global options — every word starting with `-`, plus the following word after `-C`, `-c`, `--git-dir`, `--work-tree`, `--namespace`, `--exec-path`, or `--config-env` written without `=` — and take the next word as the subcommand.
 - [x] **GUARD-CMD-002**: If a command part is `git push` and the agent is not `forge-publisher`, then `guard_core.py` shall block the call with `COMMAND_NOT_ALLOWED`.
 - [x] **GUARD-CMD-003**: If a `git push` part contains an option starting with `--force`, a short-option group containing `f` (such as `-f` or `-fu`), `--mirror`, `--delete`, or a refspec with `+` before its source or its destination, then `guard_core.py` shall block the call with `COMMAND_NOT_ALLOWED` for every agent.
 - [x] **GUARD-CMD-004**: If a command part is `git commit` and the agent is not `forge-planner`, `forge-qa`, or `forge-dev`, or the part contains `--amend`, then `guard_core.py` shall block the call with `COMMAND_NOT_ALLOWED`.
 - [x] **GUARD-CMD-005**: If a command part is `git merge`, `git checkout`, `git switch`, `git worktree`, `git rebase`, `git reset`, `git clean`, `git stash`, `git restore`, `git branch -d`, `git branch -D`, `git tag -d`, `git update-ref`, or `git filter-branch`, then `guard_core.py` shall block the call with `COMMAND_NOT_ALLOWED` for every agent.
-- [x] **GUARD-CMD-006**: If a command part is `gh pr create`, `gh pr edit`, `gh pr review`, `gh pr comment`, `gh issue comment`, or `gh api` with a method other than `GET`, and the agent is not `forge-reporter`, then `guard_core.py` shall block the call with `COMMAND_NOT_ALLOWED`.
+- [ ] **GUARD-CMD-006**: If a command part is `gh pr create`, `gh pr edit`, `gh pr review`, `gh pr comment`, or `gh api` with a method other than `GET`, and the agent is not `forge-reporter`, then `guard_core.py` shall block the call with `COMMAND_NOT_ALLOWED`.
 - [x] **GUARD-CMD-007**: If a command part is `gh run rerun` and the agent is not `forge-scout`, then `guard_core.py` shall block the call with `COMMAND_NOT_ALLOWED`.
 - [x] **GUARD-CMD-008**: If a command part is `gh pr merge`, `gh release`, or a `gh repo` subcommand other than `view` and `clone`, then `guard_core.py` shall block the call with `COMMAND_NOT_ALLOWED` for every agent.
+- [ ] **GUARD-CMD-012**: If the first word after `gh` in a `gh` command part starts with `-`, or its second word starts with `-` and its first word is not `api`, then `guard_core.py` shall block the call with `COMMAND_NOT_ALLOWED` for every agent.
+- [ ] **GUARD-CMD-013**: If a command part matches a write command of any tracker index entry (GUARD-TRK-003), whatever the active workstream's `identity.tracker`, and the agent is not `forge-reporter`, then `guard_core.py` shall block the call with `COMMAND_NOT_ALLOWED`.
+- [ ] **GUARD-CMD-014**: If a command part is `gh issue edit`, `gh issue close`, `gh issue reopen`, `gh issue delete`, `gh issue transfer`, `gh issue lock`, `gh issue unlock`, `gh issue pin`, `gh issue unpin`, `gh issue develop`, `gh label create`, `gh label edit`, `gh label delete`, or `gh label clone`, then `guard_core.py` shall block the call with `COMMAND_NOT_ALLOWED` for every agent.
+- [ ] **GUARD-CMD-015**: `guard_core.py` shall block a command part that GUARD-CMD-003, GUARD-CMD-005, GUARD-CMD-008, GUARD-CMD-012, or GUARD-CMD-014 blocks for every agent even when the part matches a write command in the tracker index.
 - [x] **GUARD-CMD-009**: When blocking a command, `guard_core.py` shall name the command part that matched in the reason.
+
+## Tracker index
+
+- [ ] **GUARD-TRK-001**: For each `Bash` call reaching the command check, `guard_core.py` shall read the tracker index from `trackers.json` in the directory containing `guard_core.py`.
+- [ ] **GUARD-TRK-002**: If the tracker index is missing, is not valid JSON, or is not a JSON object whose every value is an object with a string `skill` and an `operations` object whose every value is an object with an `access` of `read` or `write` and a `commands` list of strings each holding at least one word, then `guard_core.py` shall block the `Bash` call with `TRACKER_INDEX_INVALID`, naming the file, before checking any command part.
+- [ ] **GUARD-TRK-003**: `guard_core.py` shall treat a command part as matching a tracker index command when the part's command word, compared by basename, equals the command's first word and the part's following words begin with the command's remaining words.
+- [ ] **GUARD-TRK-004**: `reference/trackers.json` shall hold a `github` entry whose `skill` is `forge-github-gh` and whose only write operations are `file_issue` with the command `gh issue create` and `comment_issue` with the command `gh issue comment`.
+- [ ] **GUARD-TRK-005**: `reference/trackers.json`'s `github` entry shall hold the read operations `read_issue` with the commands `gh issue view`, `gh api`, and `gh pr view`, and `search_related` with the commands `gh issue list` and `gh pr list`.
+- [ ] **GUARD-TRK-006**: `reference/scripts/trackers.json` shall be a symbolic link to `../trackers.json`.
 
 ## Order
 
