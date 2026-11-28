@@ -35,6 +35,8 @@ REPORT_FIELDS = {
     "pr_create": {"title": str, "body": str, "base": str, "head": str},
     "pr_update": {"number": int, "title": str, "body": str},
     "pr_review": {"number": int, "commit_id": str, "body": str},
+    "issue_create": {"title": str, "body": str},
+    "issue_comment": {"issue": str, "body": str},
 }
 
 

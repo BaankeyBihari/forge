@@ -13,7 +13,9 @@ Before running any command of a reference file, read that file from the `referen
 | Reference file | Used by | Modes |
 |---|---|---|
 | `references/issues.md` | `forge-scout` | `PRE_PLAN`, `TRIAGE`, `IDEA` |
+| `references/issues.md` | `forge-reporter` | `send` in the idea and triage flows |
 | `references/pulls.md` | `forge-scout` | `PR_FETCH` |
+| `references/pulls.md` | `forge-reporter` | `draft` in the build flow; `send` in the build and PR review flows |
 | `references/ci.md` | `forge-scout` | `CI_WATCH`, `CI_RERUN` |
 
 ## Rules for every `gh` call
@@ -24,3 +26,4 @@ Before running any command of a reference file, read that file from the `referen
 - **Failure.** When a `gh` command exits non-zero, end the operation and return `ERROR` with `gh`'s message. When `gh` says it is not authenticated, say in the `ERROR` that the user must run `gh auth login`. Never run `gh auth` yourself.
 - **Reads stay reads.** For a read, pass `gh api` no method other than `GET` (`-X`) and none of `-f`, `-F`, `--raw-field`, `--field`, `--input` (they switch it to `POST`). Never call `gh api graphql`.
 - **Text goes in files.** Text a command sends (a body, a comment, a review) comes from a file in the session scratchpad (`--body-file`, `--input`), never inline.
+- **Titles.** A title, which `gh pr create`, `gh pr edit`, and `gh issue create` take only inline (`--title`), goes in single quotes with each `'` in it written `'\''`.

@@ -8,5 +8,9 @@
   python3 -c 'import json,sys; c,r=(sum(json.load(open(p)),[]) for p in sys.argv[1:3]); json.dump({"comments":c,"reviews":r},open(sys.argv[3],"w"),indent=1)' <comments.json> <reviews.json> <out.json>
   ```
 - **The authenticated user**: `gh api user --jq .login`.
+- **Find the open pull request from a branch**: `gh pr list -R <org>/<repo> --head <branch> --state open --json number,title,body,url`.
+- **Create a pull request**: `gh pr create -R <org>/<repo> --base <base> --head <head> --title '<title>' --body-file <file>`. It prints the new pull request's URL.
+- **Update a pull request**: `gh pr edit <number> -R <org>/<repo> --title '<title>' --body-file <file>`. It prints the pull request's URL.
+- **Submit a review**: `gh api repos/<owner>/<repo>/pulls/<number>/reviews -X POST --input <file> --jq .html_url`, with `<owner>`, `<repo>`, and `<number>` from the pull request's `url`. The file holds the JSON object `{"commit_id", "event", "body", "comments"}`. It prints the review's URL (`html_url`).
 
 `<org>`/`<repo>` are `identity.org`/`identity.repo`.
