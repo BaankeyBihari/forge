@@ -194,6 +194,14 @@ def test_global_install_writes_skills_and_agents_under_config(install, checkout,
         assert (cfg / "agents" / f"{a}.md").is_file(), a
 
 
+# @spec GUARD-TRK-006
+def test_global_install_ships_tracker_index_as_regular_file(install, checkout, home):
+    ok(install())
+    f = global_config(home) / "skills/forge/scripts/trackers.json"
+    assert f.is_file() and not f.is_symlink()
+    assert json.loads(f.read_text()) == json.loads((checkout / "reference/trackers.json").read_text())
+
+
 # @spec INST-PLAIN-001
 def test_global_install_follows_claude_config_dir(install, checkout, home, tmp_path):
     cfg = other_config(tmp_path)
