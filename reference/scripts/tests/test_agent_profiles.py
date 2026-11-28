@@ -85,7 +85,8 @@ def test_reviewer_profile():
 
 # @spec SPOKE-PROTO-PROF-005
 def test_reporter_profile():
-    assert_profile("forge-reporter", "haiku", READ_TOOLS, {"forge-spoke", "forge-memory", "forge-reporter"})
+    assert_profile("forge-reporter", "haiku", READ_TOOLS,
+                   {"forge-spoke", "forge-memory", "forge-reporter", "forge-github-gh"})
 
 
 # @spec SPOKE-PROTO-PROF-010

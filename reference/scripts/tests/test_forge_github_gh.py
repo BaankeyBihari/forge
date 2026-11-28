@@ -1,5 +1,5 @@
-"""Tests for the forge-github-gh skill layout (GH-LAYOUT-*) and the scout skill's
-fenced code blocks (SPOKE-SCOUT-GH-002)."""
+"""Tests for the forge-github-gh skill layout (GH-LAYOUT-*) and the scout and reporter
+skills' fenced code blocks (SPOKE-SCOUT-GH-002, SPOKE-REP-GH-004)."""
 
 import os
 import re
@@ -26,6 +26,18 @@ def test_claude_skill_links_to_reference_skill():
 # @spec SPOKE-SCOUT-GH-002
 def test_scout_skill_has_no_gh_command_in_code_blocks():
     text = (ROOT / "reference" / "skills" / "forge-scout" / "SKILL.md").read_text()
+    inside, bad = False, []
+    for line in text.splitlines():
+        if line.lstrip().startswith("```"):
+            inside = not inside
+        elif inside and GH_CMD.search(line):
+            bad.append(line)
+    assert not bad, bad
+
+
+# @spec SPOKE-REP-GH-004
+def test_reporter_skill_has_no_gh_command_in_code_blocks():
+    text = (ROOT / "reference" / "skills" / "forge-reporter" / "SKILL.md").read_text()
     inside, bad = False, []
     for line in text.splitlines():
         if line.lstrip().startswith("```"):

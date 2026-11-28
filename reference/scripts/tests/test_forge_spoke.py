@@ -1223,10 +1223,12 @@ REPORTS = {
     "pr_update": {"kind": "pr_update", "number": 12, "title": "Add limits", "body": "b"},
     "pr_review": {"kind": "pr_review", "number": 12, "commit_id": "abc123", "event": "REQUEST_CHANGES",
                   "body": "b", "comments": [{"path": "src/a.py", "line": 3, "side": "RIGHT", "body": "c"}]},
+    "issue_create": {"kind": "issue_create", "title": "Add limits", "body": "b"},
+    "issue_comment": {"kind": "issue_comment", "issue": "12", "body": "b"},
 }
 
 REPORT_BREAKS = [
-    ("kind-unknown", "pr_create", lambda r: r.update(kind="issue_comment")),
+    ("kind-unknown", "pr_create", lambda r: r.update(kind="issue_close")),
     ("no-kind", "pr_create", lambda r: r.pop("kind")),
     ("create-no-head", "pr_create", lambda r: r.pop("head")),
     ("create-base-not-string", "pr_create", lambda r: r.update(base=1)),
@@ -1237,6 +1239,11 @@ REPORT_BREAKS = [
     ("review-comments-not-list", "pr_review", lambda r: r.update(comments="c")),
     ("review-comment-no-side", "pr_review", lambda r: r["comments"][0].pop("side")),
     ("review-number-missing", "pr_review", lambda r: r.pop("number")),
+    ("issue-create-no-title", "issue_create", lambda r: r.pop("title")),
+    ("issue-create-body-not-string", "issue_create", lambda r: r.update(body=1)),
+    ("issue-comment-no-issue", "issue_comment", lambda r: r.pop("issue")),
+    ("issue-comment-issue-int", "issue_comment", lambda r: r.update(issue=12)),
+    ("issue-comment-no-body", "issue_comment", lambda r: r.pop("body")),
 ]
 
 
