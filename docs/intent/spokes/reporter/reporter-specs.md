@@ -38,4 +38,4 @@ Every spec here other than SPOKE-REP-GH-004 describes what the `forge-reporter` 
 - [D] **SPOKE-REP-GH-001**: The `forge-reporter` skill shall name each GitHub operation it uses by its name in the `forge-github-gh` skill.
 - [D] **SPOKE-REP-GH-002**: The `forge-reporter` skill shall tell the reporter to read `forge-github-gh`'s `references/pulls.md` in mode `draft` in the build flow and in mode `send` in the build and PR review flows, and its `references/issues.md` in mode `send` in the idea and triage flows.
 - [D] **SPOKE-REP-GH-003**: The `forge-reporter` skill shall tell the reporter to run no `gh` command in mode `draft` in the idea and triage flows.
-- [ ] **SPOKE-REP-GH-004**: `reference/skills/forge-reporter/SKILL.md` shall hold no fenced code block with a line on which `gh` followed by a space stands at the start of the line or after a space, `(`, `|`, `;`, or `&`.
+- [x] **SPOKE-REP-GH-004**: `reference/skills/forge-reporter/SKILL.md` shall hold no fenced code block with a line on which `gh` followed by a space stands at the start of the line or after a space, `(`, `|`, `;`, or `&`.

@@ -104,7 +104,7 @@ Equal means: read each `\r\n` in both as `\n` and ignore the whitespace at the e
 
 Already sent: return `REPORT_SENT` with `report.url` set to that pull request's `url`, that review's `html_url`, that issue's `url`, or that comment's `html_url` (of the most recently created, when several match). **Do not send again.**
 
-<!-- @spec SPOKE-REP-SEND-003, SPOKE-REP-SEND-004, SPOKE-REP-GH-001, SPOKE-REP-GH-002, SPOKE-REP-GH-003 -->
+<!-- @spec SPOKE-REP-SEND-003, SPOKE-REP-SEND-004, SPOKE-REP-GH-001, SPOKE-REP-GH-002, SPOKE-REP-GH-003, SPOKE-REP-GH-004 -->
 ## 7. Mode `send`: send it
 
 With your file-write tool, write `report.body` (for `pr_review`, the JSON `{"commit_id", "event", "body", "comments"}` from `report`) to a file in the session scratchpad, then run *Create a pull request* for `pr_create`, *Update a pull request* for `pr_update`, *Submit a review* for `pr_review`, *File an issue* for `issue_create`, and *Comment on an issue* on `report.issue` for `issue_comment`. Return `REPORT_SENT` with `report.url`: the URL the operation prints (the pull request's URL, the review's `html_url`, the new issue's URL, or the new comment's URL). When the command fails, return `ERROR` with `gh`'s message.
