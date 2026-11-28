@@ -28,7 +28,7 @@ Two tenets shape every spoke:
 | `reviewer/` | `SPOKE-REV` | `forge-reviewer`: internal review and external pull request review |
 | `scout/` | `SPOKE-SCOUT` | `forge-scout`: issue, related-work, and pull request recon, CI watching |
 | `publisher/` | `SPOKE-PUB` | `forge-publisher`: push, or confirm a merge is possible |
-| `reporter/` | `SPOKE-REP` | `forge-reporter`: pull request text and review submissions |
+| `reporter/` | `SPOKE-REP` | `forge-reporter`: pull request text, review submissions, new issues, and issue comments |
 | `council/` | `SPOKE-COUNCIL` | `forge-council` and its six personas |
 
 ## A Dispatch, End to End
@@ -74,7 +74,7 @@ Each spoke has a Claude Code agent profile, `claude/agents/forge-<role>.md`:
 | `forge-reviewer` | `opus` | Read, Grep, Glob, Bash, Write | `forge-spoke`, `forge-memory`, `forge-reviewer` |
 | `forge-scout` | `haiku` | Read, Grep, Glob, Bash, Write | `forge-spoke`, `forge-memory`, `forge-scout`, `forge-github-gh` |
 | `forge-publisher` | `haiku` | Read, Bash, Write | `forge-spoke`, `forge-memory`, `forge-publisher` |
-| `forge-reporter` | `haiku` | Read, Grep, Glob, Bash, Write | `forge-spoke`, `forge-memory`, `forge-reporter` |
+| `forge-reporter` | `haiku` | Read, Grep, Glob, Bash, Write | `forge-spoke`, `forge-memory`, `forge-reporter`, `forge-github-gh` |
 | `forge-council` | `sonnet` | Read, Grep, Glob, Bash, Write, Agent | `forge-spoke`, `forge-memory`, `forge-council` |
 | `forge-council-<persona>` | `opus` | Read, Grep, Glob | `forge-council` persona text for that persona |
 
