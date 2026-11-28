@@ -65,10 +65,15 @@ Write tools — Claude Code's `Write`, `Edit`, and `NotebookEdit` — are checke
 | The workstream's `scout/` | `forge-scout` |
 | The workstream's `council/` | `forge-council` |
 | The workstream's `envelopes/<dispatch_id>.json`, where `<dispatch_id>` is `lifecycle.dispatched.dispatch_id` | The agent named in `lifecycle.dispatched.agent` |
+| The workstream's `proposal.md` | `forge-planner`, while `lifecycle.dispatched` is a `forge-planner` dispatch with mode `propose` |
 | The session's scratchpad directory (hook input `scratchpad_dir`) | Every Forge agent except council personas |
 | Anywhere else | Nobody |
 
 Path classes (test, plan, production) are the gate's classification, using the workstream's test patterns, so the guard and gate never disagree about a path. Council persona agents (`forge-council-*`) may write nowhere. A blocked write names the target and the class, with `BOUNDARY_VIOLATION`; for `forge-dev` on a test path the reason tells the agent to stop and return `TEST_CHANGE_REQUESTED`.
+
+An idea or triage workstream changes nothing in the repository (HLD, *Investigating before building*), so while the workstream's `identity.flow` is `idea` or `triage`, no agent may write inside its worktree, whatever the path's class. The planner's proposal goes to `proposal.md` in the state directory instead, and only during a propose dispatch: the planner in any other mode, or a planner left running after its dispatch was replaced, has no business with it.
+
+A commit in an idea or triage worktree is left to the router: the write tools cannot change a file there, and a commit made some other way moves `HEAD`, which the router stops on with `WORKTREE_MOVED` before it reads the result (router design). The worktree is detached, so the commit reaches no branch.
 
 ### 4. Commands
 
@@ -76,18 +81,51 @@ Shell commands are split on `;`, `&&`, `||`, `|`, and newlines, and each part is
 
 Command words — including `env`, `sh`, `bash`, and `zsh` — are compared by basename, so `/usr/bin/git` and `./bin/gh` match `git` and `gh`.
 
-A part is checked when its command word is `git` or `gh`. For `git`, the subcommand is the first word after git's global options: every word starting with `-`, plus the separate value of `-C`, `-c`, `--git-dir`, `--work-tree`, `--namespace`, `--exec-path`, and `--config-env` when written without `=`. So `git -C ../other push` is checked as `git push`.
+A part is checked when its command word is `git`, `gh`, or the first word of a write command in the tracker index (below). For `git`, the subcommand is the first word after git's global options: every word starting with `-`, plus the separate value of `-C`, `-c`, `--git-dir`, `--work-tree`, `--namespace`, `--exec-path`, and `--config-env` when written without `=`. So `git -C ../other push` is checked as `git push`.
+
+For `gh`, the subcommand words are the first two words after `gh` (`pr create`), or the first word alone for `gh api`. `gh` accepts its flags anywhere, including between `gh` and the subcommand words (`gh -R x pr create`, `gh pr -R x create`), and which of them take a value differs per subcommand. Rather than parse them, the guard blocks a `gh` part whose first word after `gh` starts with `-`, or whose second word does when the first is not `api`. Forge's own `gh` commands always put flags after the subcommand words (forge-github-gh design, *Where to run, and which repository*), so the rule costs them nothing.
 
 | Command | Allowed for |
 |---|---|
 | `git push` | `forge-publisher`, and never with an option starting with `--force` (including `--force-with-lease`), `-f` alone or in a group of short options such as `-fu`, `--mirror`, `--delete`, or a `+` refspec (`+` before the source or the destination) |
 | `git commit` | `forge-planner`, `forge-qa`, `forge-dev`, and never with `--amend` |
 | `git merge`, `git checkout`, `git switch`, `git worktree`, `git rebase`, `git reset`, `git clean`, `git stash`, `git restore`, `git branch -D`/`-d`, `git tag -d`, `git update-ref`, `git filter-branch` | Nobody |
-| `gh pr create`, `gh pr edit`, `gh pr review`, `gh pr comment`, `gh issue comment`, `gh api` with a non-`GET` method | `forge-reporter` |
+| `gh` with a flag before its subcommand words | Nobody |
+| Every write command in the tracker index (for GitHub, `gh issue create` and `gh issue comment`) | `forge-reporter` |
+| `gh pr create`, `gh pr edit`, `gh pr review`, `gh pr comment`, `gh api` with a non-`GET` method | `forge-reporter` |
 | `gh run rerun` | `forge-scout` |
 | `gh pr merge`, `gh repo` subcommands other than `view` and `clone`, `gh release` | Nobody |
+| `gh issue edit`, `close`, `reopen`, `delete`, `transfer`, `lock`, `unlock`, `pin`, `unpin`, `develop`; `gh label create`, `edit`, `delete`, `clone` | Nobody |
 
-Every other command is allowed. A blocked command is reported with `COMMAND_NOT_ALLOWED`, naming the part that matched.
+A command no agent may run is blocked even when the tracker index lists it. Every other command is allowed. A blocked command is reported with `COMMAND_NOT_ALLOWED`, naming the part that matched.
+
+The issue and label writes no Forge role carries out are blocked for everyone, like `gh pr merge`, rather than given to the reporter: the reporter's tracker writes are filing an issue and commenting on one, each with text the user approved, and editing, closing, or deleting an issue sends nothing the user saw. A role that comes to need one of them gets it as an operation in the tracker index, and the command leaves this list.
+
+### Tracker index
+
+The tracker index, `reference/trackers.json`, holds one entry per tracker adapter (HLD, *Trackers*). The guard is its first script reader: every write command an entry lists is reporter-only. Pull request and CI commands are not tracker operations, so their rules stay in the table above, and so does the method parsing for `gh api`, a command whose arguments decide whether it reads or writes.
+
+The file is a JSON object keyed by tracker name, the value `identity.tracker` takes:
+
+```json
+{
+  "github": {
+    "skill": "forge-github-gh",
+    "operations": {
+      "read_issue":     {"access": "read",  "commands": ["gh issue view", "gh api", "gh pr view"]},
+      "search_related": {"access": "read",  "commands": ["gh issue list", "gh pr list"]},
+      "file_issue":     {"access": "write", "commands": ["gh issue create"]},
+      "comment_issue":  {"access": "write", "commands": ["gh issue comment"]}
+    }
+  }
+}
+```
+
+`skill` names the adapter skill. Each operation has an `access` of `read` or `write` and the commands it runs, each written as its command word and subcommand words. A command part matches a write command when its command word (by basename) equals the command's first word and the words after it begin with the command's remaining words. A command whose arguments decide read or write, such as `gh api`, is never listed as a write command: listing it would make its reads reporter-only too.
+
+The guard takes the write commands of every entry, not only the workstream's own tracker's: a tracker write is the reporter's whichever tracker the workstream uses, and `identity.tracker` is `null` in a workstream with no issue. It reads the file on each shell call, so an edited index applies at the next call. An index that is missing, is not valid JSON, or does not have the shape above blocks the shell call with `TRACKER_INDEX_INVALID`, naming the file: without it the guard cannot tell which commands are tracker writes, and allowing them would hand every agent the tracker.
+
+The guard reads the index from its own directory, as the adapter finds `guard_core.py`, so an install never depends on the checkout. `reference/scripts/trackers.json` is a link to `reference/trackers.json`, so every copy of the scripts directory, the Commander skill's included, carries the index beside `guard_core.py` with no installer step of its own.
 
 ### 5. Everything else
 
@@ -133,6 +171,14 @@ The installer registers the adapter under `PreToolUse` with no matcher, so every
 | Shell command coverage | Only git and gh commands that publish, rewrite history, or act externally | Parse redirects and file-writing commands | No parser covers every way a shell can write a file; the router's HEAD checks and the gate catch file changes afterward, while outward and destructive actions cannot be undone afterward. |
 | Block mechanism | Exit `2` with the reason on stderr | JSON `permissionDecision: deny` | Both block; exit `2` keeps the adapter to a few lines. |
 | Spoke memory writes | Each spoke writes only its own partition | Spokes write any partition | Enforces the memory partition rules at the point of writing. |
+| Who may write `proposal.md` | `forge-planner` during a `forge-planner` dispatch with mode `propose` | `forge-planner` at any time; any agent in an idea or triage workstream | Only the propose dispatch produces a proposal; tying the write to it keeps a planner in another mode, or one whose dispatch was replaced, from changing the text the reporter will send. |
+| Worktree writes in idea and triage workstreams | Blocked for every agent while `identity.flow` is `idea` or `triage` | Blocked only during a propose dispatch | The HLD's promise is about the workstream, not one dispatch: keyed on the flow, it also holds between dispatches and for any agent, at the same cost. |
+| Commits in idea and triage workstreams | Left to the router's `WORKTREE_MOVED` check | Block `git commit` in those flows | With worktree writes blocked there is nothing to commit, and a commit made anyway moves `HEAD`, which the router stops on before reading the result. A `git commit` rule would miss the other ways to make one (a script running git, `git cherry-pick`), so it would add a rule without closing the gap. |
+| Issue and label writes no role uses | Nobody | `forge-reporter` only | Every reporter write sends text the user approved; these send nothing the user saw. A role that needs one gets it as a tracker index operation. |
+| Tracker write rules | Every write command of every tracker index entry is reporter-only; pull request, CI, and `gh api` rules stay in code | All `gh` rules in code; only the workstream's own tracker entry | The HLD has the index entry state its tracker's rules, so a new adapter brings its writes as data. Pull requests and CI are GitHub-only and not tracker operations. A write is the reporter's whatever tracker the workstream uses, and many workstreams have none. |
+| Where the guard finds the index | Its own directory, through a `reference/scripts/trackers.json` link | Moving the file into `reference/scripts/`; an installer step copying it; a path into the checkout | The link keeps the index at the `reference/` root where the HLD places it, and the installer's copy of the scripts directory already resolves links, so no install step changes. A checkout path breaks when the checkout moves. |
+| Unreadable tracker index | Block the shell call with `TRACKER_INDEX_INVALID` | Fall back to built-in write commands; allow | A named reason tells the user what to fix; a built-in fallback would be the code-held list the index replaces, and allowing hands the tracker to every agent. |
+| `gh` flags before the subcommand words | Blocked | Skip `gh`'s global flags, as for `git` | `gh` accepts flags anywhere before the subcommand words, and which ones take a value depends on the subcommand, so a flag-skipping parser guesses wrong on some flag and reads its value as the subcommand. Forge's own commands never put a flag there. |
 
 ## Open Questions & Future Decisions
 
@@ -145,7 +191,9 @@ The installer registers the adapter under `PreToolUse` with no matcher, so every
 
 ## References
 
-- `docs/high-level-design.md` — guardrails, *Scripts over prompts*, *Stop over guess*.
+- `docs/high-level-design.md` — guardrails, *Scripts over prompts*, *Stop over guess*, *Trackers*, *Investigating before building*.
+- forge-github-gh design (`docs/intent/forge-github-gh/`) — the `gh` commands Forge runs and where their flags go.
+- Router design (`docs/intent/router/`) — `WORKTREE_MOVED` in idea and triage workstreams.
 - Gates design (`docs/intent/gates/`) — path classes and test patterns.
 - Workstream state design (`docs/intent/workstream-state/`) — lock fields and the state directory layout.
 - Forge memory design (`docs/intent/forge-memory/`) — partition ownership.
