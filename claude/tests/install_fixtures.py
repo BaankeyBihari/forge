@@ -69,6 +69,7 @@ def build_checkout(path, rev=None):
     _copy(ROOT / "claude/hooks", path / "claude/hooks")
     _copy(ROOT / "reference/scripts", path / "reference/scripts")
     _copy(ROOT / "reference/skills", path / "reference/skills")
+    shutil.copy2(ROOT / "reference/trackers.json", path / "reference/trackers.json")
     for skill_scripts in (path / "reference/skills").glob("*/scripts"):
         if skill_scripts.is_symlink():
             skill_scripts.unlink()
