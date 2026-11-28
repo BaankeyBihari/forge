@@ -19,8 +19,8 @@ Every GitHub write stays a raw `gh` command written out in the skill, because th
 reference/skills/forge-github-gh/
   SKILL.md            # index and shared rules
   references/
-    issues.md         # issue reads
-    pulls.md          # pull request reads
+    issues.md         # issues: read, search, file, comment
+    pulls.md          # pull requests: read, create, edit, review
     ci.md             # workflow runs: list, wait, view, rerun
 ```
 
@@ -33,7 +33,9 @@ A short index, so a role that preloads the skill carries little context until it
 | Reference file | Used by | Modes |
 |---|---|---|
 | `references/issues.md` | `forge-scout` | `PRE_PLAN`, `TRIAGE`, `IDEA` |
+| `references/issues.md` | `forge-reporter` | `send` in the idea and triage flows |
 | `references/pulls.md` | `forge-scout` | `PR_FETCH` |
+| `references/pulls.md` | `forge-reporter` | `draft` in the build flow; `send` in the build and PR review flows |
 | `references/ci.md` | `forge-scout` | `CI_WATCH`, `CI_RERUN` |
 
 It tells the role to read a reference file, from the `references/` directory beside `SKILL.md`, before running any of its commands, and to read only the files its mode uses.
@@ -44,13 +46,19 @@ It also states the rules every `gh` call shares:
 - **Output.** Ask for JSON with named fields (`--json <fields>`), never `gh`'s human-readable tables, so the result is parsed rather than read.
 - **Failure.** A `gh` command that exits non-zero ends the operation: the role returns `ERROR` with `gh`'s message. When the message says `gh` is not authenticated, the role says the user must run `gh auth login`; it never runs `gh auth` itself.
 - **Reads stay reads.** `gh api` reads pass no method other than `GET` (`-X`) and no field (`-f`, `-F`, `--raw-field`, `--field`, `--input`, which switch it to `POST`), and never call `gh api graphql`, which always sends a `POST`.
-- **Text goes in files.** A command that sends text (a body, a comment, a review) takes it from a file in the session scratchpad (`--body-file`, `--input`), never inline, so quoting cannot change it.
+- **Text goes in files.** A command that sends text (a body, a comment, a review) takes it from a file in the session scratchpad (`--body-file`, `--input`), never inline, so quoting cannot change it. A title, which `gh pr create`, `gh pr edit`, and `gh issue create` take only inline (`--title`), goes in single quotes with each `'` in it written `'\''`.
 
 ### `references/issues.md`
 
 - **Read an issue**: `gh issue view <ref> --json number,title,body,state,labels,comments,url`, with `-R <org>/<repo>` when `<ref>` is a bare number, then `gh api --paginate repos/<owner>/<repo>/issues/<number>/timeline` with the owner, repository, and number from the issue's `url`. The timeline's `cross-referenced` and `connected` events name the issues and pull requests linked to it; each is read by its URL, an issue with the command above and a pull request with the one below.
 - **Read a linked or found pull request**: `gh pr view <url> --json number,title,body,state,url`.
 - **Search related issues and pull requests**: `gh issue list -R <org>/<repo> --search '<terms>' --state all --limit 20 --json number,title,state,url` for issues and `gh pr list -R <org>/<repo> --search '<terms>' --state all --limit 20 --json number,title,state,url` for pull requests, with `identity.org`/`identity.repo`. The terms hold no `'`, so the single quotes around them hold.
+- **File an issue**: `gh issue create -R <org>/<repo> --title '<title>' --body-file <file>`, with `identity.org`/`identity.repo`. It prints the new issue's URL.
+- **Comment on an issue**: `gh issue comment <url> --body-file <file>`, with the issue's URL. It prints the new comment's URL.
+- **Find an issue filed with a marker**: `gh issue list -R <org>/<repo> --state all --limit 100 --json number,body,url --jq '[.[] | select(.body | contains("<marker>"))]'`, with `identity.org`/`identity.repo`: of the repository's 100 latest issues, open or closed, those whose body holds `<marker>`. Without `--search`, `gh issue list` lists the repository's issues directly, so an issue filed a moment ago is among them.
+- **Find a comment posted with a marker**: `gh api --paginate repos/<owner>/<repo>/issues/<number>/comments --jq '.[] | select(.body | contains("<marker>")) | {body, html_url}'`, with the owner, repository, and number from the issue's URL: one JSON object per comment whose body holds `<marker>`.
+
+`<marker>` holds no `'` or `"`, so the quotes around the filter hold. Filing an issue and commenting on one are the file's only writes.
 
 ### `references/pulls.md`
 
@@ -58,6 +66,12 @@ It also states the rules every `gh` call shares:
 - **Its diff**: `gh pr diff <ref>`, with `-R <org>/<repo>` when `<ref>` is a bare number.
 - **Its review comments and reviews**: REST reads of `repos/<owner>/<repo>/pulls/<number>/comments` and `.../reviews` with `gh api --paginate --slurp`, the owner, repository, and number taken from the pull request's `url`, merged into one JSON object `{"comments": [...], "reviews": [...]}`.
 - **The authenticated user**: `gh api user --jq .login`.
+- **Find the open pull request from a branch**: `gh pr list -R <org>/<repo> --head <branch> --state open --json number,title,body,url`, with `identity.org`/`identity.repo`.
+- **Create a pull request**: `gh pr create -R <org>/<repo> --base <base> --head <head> --title '<title>' --body-file <file>`, with `identity.org`/`identity.repo`. It prints the new pull request's URL.
+- **Update a pull request**: `gh pr edit <number> -R <org>/<repo> --title '<title>' --body-file <file>`, with `identity.org`/`identity.repo`. It prints the pull request's URL.
+- **Submit a review**: `gh api repos/<owner>/<repo>/pulls/<number>/reviews -X POST --input <file> --jq .html_url`, with the owner, repository, and number from the pull request's `url` and the file holding `{"commit_id", "event", "body", "comments"}`. It prints the review's `html_url`.
+
+Creating, updating, and reviewing a pull request are the file's only writes.
 
 ### `references/ci.md`
 
@@ -85,15 +99,16 @@ A role that uses `forge-github-gh` preloads it through its agent profile's `skil
 | Searching related work | `gh issue list --search` and `gh pr list --search` | `gh search issues` and `gh search prs` | The `list` commands are scoped to one repository and return only issues or only pull requests; `gh search` searches all of GitHub, so a call that omits the repository would bring in unrelated work. |
 | Repository each `gh` call names | An item known by its URL by that URL; every other command `-R identity.org/identity.repo` | `identity.org`/`identity.repo` in every call; the repository `gh` resolves (`{owner}/{repo}`, bare numbers, no `-R`) | `gh` resolves an `upstream` remote before `origin`, so a command naming no repository can reach the wrong one. Linked items can live in other repositories, so only an item's URL always names the item that was read. A command with no URL (a search, a bare number, a workflow run) concerns the workstream's repository, the one its issues are filed in and named from. |
 | Helper scripts | None | A script that merges review comments and reviews, or waits for runs | Each read is one `gh` command or a short pipeline; a script would be one more thing to install and test for no check a script makes better. |
+| Finding an issue a role filed earlier | `gh issue list` over the repository's latest 100 issues, filtered with `--jq` on the marker | `gh issue list --search` or `gh search issues` for the marker text | A search goes through GitHub's search index, which can trail behind an issue filed moments before, so the read meant to stop a second send would miss the first. An earlier send outside the latest 100 issues is not found; a send moments old always is. |
+| Passing a title | Inline in single quotes, each `'` written `'\''` | A file, as for bodies; `gh api` with a JSON payload | `gh pr create`, `gh pr edit`, and `gh issue create` take a title only inline. A `gh api` write in their place would be a different command for the guard to classify, for one field. |
 
 ## Open Questions & Future Decisions
 
-1. `forge-reporter` still writes its pull request commands (`gh pr list`, `gh pr view`, `gh pr create`, `gh pr edit`, review submission) inline in its own skill. They move into `references/pulls.md`, with the reporter added to the index and its profile preloading the skill, together with the issue writes (filing an issue, commenting on one) in `references/issues.md`.
-2. The tracker index (`reference/trackers.json`) does not exist yet. Its `github` entry names this skill; the guard, its first script reader, brings the file with the issue-write rules it checks.
+1. The tracker index (`reference/trackers.json`) does not exist yet. Its `github` entry names this skill; the guard, its first script reader, brings the file with the issue-write rules it checks.
 
 ## References
 
 - HLD, *Trackers* — the tracker adapter and this skill's place in it.
-- Scout design (`docs/intent/spokes/scout/`) — the modes that use each reference file.
+- Scout design (`docs/intent/spokes/scout/`) and reporter design (`docs/intent/spokes/reporter/`) — the modes that use each reference file.
 - Guard design (`docs/intent/guard/`) — the `gh` rules per agent.
 - Installer design (`docs/intent/installer/`) — how `claude/skills/forge-*` links are copied.
