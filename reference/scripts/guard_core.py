@@ -35,9 +35,14 @@ GIT_VALUE_OPTIONS = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--e
 GIT_FORBIDDEN = {"merge", "checkout", "switch", "worktree", "rebase", "reset", "clean", "stash", "restore",
                  "update-ref", "filter-branch"}
 PUSH_FORBIDDEN = {"--force", "-f", "--force-with-lease", "--mirror", "--delete"}
-GH_REPORTER = {("pr", "create"), ("pr", "edit"), ("pr", "review"), ("pr", "comment"), ("issue", "comment")}
+GH_REPORTER = {("pr", "create"), ("pr", "edit"), ("pr", "review"), ("pr", "comment")}
 GH_FIELD_FLAGS = {"-f", "-F", "--field", "--raw-field", "--input"}
+GH_NEVER = {("issue", a) for a in ("edit", "close", "reopen", "delete", "transfer", "lock", "unlock", "pin",
+                                   "unpin", "develop", "artifact")} | \
+    {("label", a) for a in ("create", "edit", "delete", "clone")}
+GH_NEW = {"issue", "pr", "repo"}
 FINGERPRINT_TTL = 24 * 3600
+TRACKER_INDEX = "trackers.json"
 
 
 def allow():
@@ -133,14 +138,17 @@ def duplicate_check(call):
 
 
 # @spec GUARD-WRITE-001, GUARD-WRITE-002, GUARD-WRITE-003, GUARD-WRITE-004, GUARD-WRITE-005
-# @spec GUARD-WRITE-006, GUARD-WRITE-007, GUARD-WRITE-008, GUARD-WRITE-009
+# @spec GUARD-WRITE-006, GUARD-WRITE-007, GUARD-WRITE-008, GUARD-WRITE-009, GUARD-WRITE-010, GUARD-WRITE-011
 def check_write(agent, call, sd, state):
     target = _real(os.path.join(call.get("cwd") or ".", call["target"]))
     if agent.startswith("forge-council-"):
         return block("BOUNDARY_VIOLATION", f"council personas may not write files ({target})")
     worktree = _real((state.get("identity") or {}).get("worktree_path"))
     sd = _real(str(sd))
+    d = (state.get("lifecycle") or {}).get("dispatched")
     if _inside(target, worktree):
+        if (state.get("identity") or {}).get("flow") in ("idea", "triage"):
+            return block("BOUNDARY_VIOLATION", f"{target}: idea and triage workstreams write nothing in the worktree")
         rel = os.path.relpath(target, worktree).replace(os.sep, "/")
         cls = verify_gate.classify_path(rel, (state.get("config") or {}).get("test_patterns"))
         if CLASS_OWNER[cls] == agent:
@@ -156,7 +164,9 @@ def check_write(agent, call, sd, state):
     for sub, owner in (("scout", "forge-scout"), ("council", "forge-council")):
         if _inside(target, os.path.join(sd, sub)):
             return None if agent == owner else block("BOUNDARY_VIOLATION", f"{sub}/ belongs to {owner} ({target})")
-    d = (state.get("lifecycle") or {}).get("dispatched")
+    if target == os.path.join(sd, "proposal.md") and agent == "forge-planner" and d \
+            and d.get("agent") == "forge-planner" and d.get("mode") == "propose":
+        return None
     if d and agent == d.get("agent") and target == os.path.join(sd, "envelopes", f"{d.get('dispatch_id')}.json"):
         return None
     if _inside(target, _real(call.get("scratchpad_dir"))):
@@ -239,8 +249,12 @@ def _api_method(rest):
 def _check_gh(agent, args):
     if not args:
         return None
+    if args[0].startswith("-") or (len(args) > 1 and args[1].startswith("-") and args[0] != "api"):
+        return "gh flags before the subcommand words are not allowed"
     sub = args[0]
     action = args[1] if len(args) > 1 else None
+    if (sub, action) in GH_NEVER:
+        return f"gh {sub} {action} is not allowed for Forge agents"
     if (sub, action) in GH_REPORTER:
         return None if agent == "forge-reporter" else f"only forge-reporter may run gh {sub} {action}"
     if sub == "api":
@@ -255,7 +269,27 @@ def _check_gh(agent, args):
     return None
 
 
-def _check_words(agent, words, depth=0):
+def _load_index():
+    """Write commands of the tracker index as word lists; raises ValueError naming the file when invalid."""
+    path = Path(__file__).parent / TRACKER_INDEX
+    try:
+        index = json.loads(path.read_text())
+        writes = []
+        assert isinstance(index, dict)
+        for entry in index.values():
+            assert isinstance(entry.get("skill"), str) and isinstance(entry.get("operations"), dict)
+            for op in entry["operations"].values():
+                assert op.get("access") in ("read", "write") and isinstance(op.get("commands"), list)
+                for c in op["commands"]:
+                    assert isinstance(c, str) and c.split()
+                    if op["access"] == "write":
+                        writes.append(c.split())
+        return writes
+    except (OSError, ValueError, AssertionError, AttributeError) as e:
+        raise ValueError(f"tracker index {path} is missing or invalid ({type(e).__name__})") from e
+
+
+def _check_words(agent, words, depth=0, writes=()):
     words = _strip_prefixes(words)
     if not words:
         return None
@@ -268,24 +302,31 @@ def _check_words(agent, words, depth=0):
                 has_c = True
             i += 1
         if has_c and i < len(words):
-            return check_command(agent, words[i], depth + 1)
+            return check_command(agent, words[i], depth + 1, writes)
         return None
+    original = words
+    if name == "gh" and len(words) > 2 and words[1] in GH_NEW and words[2] == "new":
+        words = words[:2] + ["create"] + words[3:]
+    problem = None
     if name == "git":
         problem = _check_git(agent, words[1:])
     elif name == "gh":
         problem = _check_gh(agent, words[1:])
-    else:
-        return None
+    if not problem and agent != "forge-reporter" and any(
+            name == os.path.basename(w[0]) and words[1:len(w)] == w[1:] and len(words) >= len(w) for w in writes):
+        problem = "tracker write commands are for forge-reporter"
+    words = original
     if problem:
         return block("COMMAND_NOT_ALLOWED", f"'{shlex.join(words)}': {problem}")
     return None
 
 
 # @spec GUARD-CMD-001, GUARD-CMD-002, GUARD-CMD-003, GUARD-CMD-004, GUARD-CMD-005, GUARD-CMD-006
-# @spec GUARD-CMD-007, GUARD-CMD-008, GUARD-CMD-009, GUARD-CMD-010, GUARD-CMD-011
-def check_command(agent, command, depth=0):
+# @spec GUARD-CMD-007, GUARD-CMD-008, GUARD-CMD-009, GUARD-CMD-010, GUARD-CMD-011, GUARD-CMD-012
+# @spec GUARD-CMD-013, GUARD-CMD-014, GUARD-CMD-015, GUARD-CMD-016, GUARD-TRK-001, GUARD-TRK-002, GUARD-TRK-003
+def check_command(agent, command, depth=0, writes=()):
     for words in split_parts(command):
-        found = _check_words(agent, words, depth)
+        found = _check_words(agent, words, depth, writes)
         if found:
             return found
     return None
@@ -318,5 +359,9 @@ def decide(call):
     if tool in WRITE_TOOLS:
         return check_write(agent, call, sd, state) or allow()
     if tool == "Bash" and call.get("command") is not None:
-        return check_command(agent, call["command"]) or allow()
+        try:
+            writes = _load_index()
+        except ValueError as e:
+            return block("TRACKER_INDEX_INVALID", str(e))
+        return check_command(agent, call["command"], 0, writes) or allow()
     return allow()

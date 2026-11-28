@@ -1,0 +1,11 @@
+{
+  "github": {
+    "skill": "forge-github-gh",
+    "operations": {
+      "read_issue": {"access": "read", "commands": ["gh issue view", "gh api", "gh pr view"]},
+      "search_related": {"access": "read", "commands": ["gh issue list", "gh pr list"]},
+      "file_issue": {"access": "write", "commands": ["gh issue create"]},
+      "comment_issue": {"access": "write", "commands": ["gh issue comment"]}
+    }
+  }
+}
