@@ -16,7 +16,7 @@ The guard splits into two parts:
 
 The installer registers the hook in every Forge agent profile's frontmatter for a plain-files install, and as one plugin-wide hook for the plugin, where it fires on every tool call of every session that has the plugin enabled. Either way, its first duty is to do nothing at all unless the caller is a Forge agent.
 
-The guard is best effort for shell commands. Write tools name their target path, so path rules on them are exact. A shell command can write anywhere in ways no parser fully understands, so the guard checks only the git and GitHub commands that publish, rewrite history, or act externally; anything a shell command does to files is caught afterward by the router's HEAD checks and the gate.
+The guard is best effort for shell commands. Write tools name their target path, so path rules on them are exact. A shell command can write anywhere in ways no parser fully understands, so the guard checks only the git and GitHub commands that publish, rewrite history, or act externally; anything a shell command does to files is caught afterward by the router's HEAD checks and the gate. Commands the guard cannot see through stay outside it: `eval`, `$(which git)`, scripts, and the user's own `gh` aliases and extensions, which `gh` expands to any command after the guard has read the words.
 
 ## Scope
 
@@ -85,6 +85,8 @@ A part is checked when its command word is `git`, `gh`, or the first word of a w
 
 For `gh`, the subcommand words are the first two words after `gh` (`pr create`), or the first word alone for `gh api`. `gh` accepts its flags anywhere, including between `gh` and the subcommand words (`gh -R x pr create`, `gh pr -R x create`), and which of them take a value differs per subcommand. Rather than parse them, the guard blocks a `gh` part whose first word after `gh` starts with `-`, or whose second word does when the first is not `api`. Forge's own `gh` commands always put flags after the subcommand words (forge-github-gh design, *Where to run, and which repository*), so the rule costs them nothing.
 
+`gh` also ships built-in aliases for some subcommands. Three of them name a write: `gh issue new`, `gh pr new`, and `gh repo new` run `gh issue create`, `gh pr create`, and `gh repo create` (gh 2.106). The guard reads those words as their canonical form before any `gh` rule and before the tracker index match, so `gh issue new` is the reporter's like `gh issue create`. The other built-in aliases (`ls` for `list`, `pr co` for `pr checkout`) name commands no rule covers, so they need no mapping.
+
 | Command | Allowed for |
 |---|---|
 | `git push` | `forge-publisher`, and never with an option starting with `--force` (including `--force-with-lease`), `-f` alone or in a group of short options such as `-fu`, `--mirror`, `--delete`, or a `+` refspec (`+` before the source or the destination) |
@@ -95,11 +97,11 @@ For `gh`, the subcommand words are the first two words after `gh` (`pr create`),
 | `gh pr create`, `gh pr edit`, `gh pr review`, `gh pr comment`, `gh api` with a non-`GET` method | `forge-reporter` |
 | `gh run rerun` | `forge-scout` |
 | `gh pr merge`, `gh repo` subcommands other than `view` and `clone`, `gh release` | Nobody |
-| `gh issue edit`, `close`, `reopen`, `delete`, `transfer`, `lock`, `unlock`, `pin`, `unpin`, `develop`; `gh label create`, `edit`, `delete`, `clone` | Nobody |
+| `gh issue edit`, `close`, `reopen`, `delete`, `transfer`, `lock`, `unlock`, `pin`, `unpin`, `develop`; every `gh issue artifact` command; `gh label create`, `edit`, `delete`, `clone` | Nobody |
 
 A command no agent may run is blocked even when the tracker index lists it. Every other command is allowed. A blocked command is reported with `COMMAND_NOT_ALLOWED`, naming the part that matched.
 
-The issue and label writes no Forge role carries out are blocked for everyone, like `gh pr merge`, rather than given to the reporter: the reporter's tracker writes are filing an issue and commenting on one, each with text the user approved, and editing, closing, or deleting an issue sends nothing the user saw. A role that comes to need one of them gets it as an operation in the tracker index, and the command leaves this list.
+The issue and label writes no Forge role carries out are blocked for everyone, like `gh pr merge`, rather than given to the reporter: the reporter's tracker writes are filing an issue and commenting on one, each with text the user approved, and editing, closing, or deleting an issue sends nothing the user saw. A role that comes to need one of them gets it as an operation in the tracker index, and the command leaves this list. `gh issue artifact` is blocked whole, reads included, since no Forge role uses it and its commands are in preview. The list names the commands `gh` has today; a write subcommand a later `gh` release adds is allowed until it is added here.
 
 ### Tracker index
 
@@ -167,7 +169,7 @@ The installer registers the adapter under `PreToolUse` with no matcher, so every
 | Finding the workstream | Match the hook's `session_id` to the lock's `holder_session` | `FORGE_WORKSTREAM` environment variable; current branch | The lock already records the owning session; environment variables cannot be set per subagent, and the branch does not identify an explicitly named workstream. |
 | Circuit-breaker rule | Four identical calls in a row by one agent | Four identical calls in total | Agents legitimately repeat calls like `git status` across a task; consecutive repeats are the loop signal. |
 | Branch movement | No Forge agent may check out, switch, merge, or add worktrees | Allow the publisher to merge | Moving HEAD to another branch breaks drift tracking for the workstream; a local merge into `main` is left to the user. |
-| Wrapped and prefixed commands | Unwrap `env`, assignments, `sh`/`bash`/`zsh -c`, and git global options before matching, and compare command words by basename | Match only the first word as written; also unwrap `command`, `exec`, `nohup`, `time`, `xargs` | `git -C . push`, `env X=1 git push`, `bash -c "git push"`, and `/usr/bin/git push` are the obvious ways around a first-word match; handling them costs a few lines. The rarer wrappers, `$(which git)`, `eval`, and scripts stay outside what a command parser can cover. |
+| Wrapped and prefixed commands | Unwrap `env`, assignments, `sh`/`bash`/`zsh -c`, and git global options before matching, and compare command words by basename | Match only the first word as written; also unwrap `command`, `exec`, `nohup`, `time`, `xargs` | `git -C . push`, `env X=1 git push`, `bash -c "git push"`, and `/usr/bin/git push` are the obvious ways around a first-word match; handling them costs a few lines. The rarer wrappers, `$(which git)`, `eval`, scripts, and the user's `gh` aliases and extensions stay outside what a command parser can cover. |
 | Shell command coverage | Only git and gh commands that publish, rewrite history, or act externally | Parse redirects and file-writing commands | No parser covers every way a shell can write a file; the router's HEAD checks and the gate catch file changes afterward, while outward and destructive actions cannot be undone afterward. |
 | Block mechanism | Exit `2` with the reason on stderr | JSON `permissionDecision: deny` | Both block; exit `2` keeps the adapter to a few lines. |
 | Spoke memory writes | Each spoke writes only its own partition | Spokes write any partition | Enforces the memory partition rules at the point of writing. |
@@ -178,6 +180,8 @@ The installer registers the adapter under `PreToolUse` with no matcher, so every
 | Tracker write rules | Every write command of every tracker index entry is reporter-only; pull request, CI, and `gh api` rules stay in code | All `gh` rules in code; only the workstream's own tracker entry | The HLD has the index entry state its tracker's rules, so a new adapter brings its writes as data. Pull requests and CI are GitHub-only and not tracker operations. A write is the reporter's whatever tracker the workstream uses, and many workstreams have none. |
 | Where the guard finds the index | Its own directory, through a `reference/scripts/trackers.json` link | Moving the file into `reference/scripts/`; an installer step copying it; a path into the checkout | The link keeps the index at the `reference/` root where the HLD places it, and the installer's copy of the scripts directory already resolves links, so no install step changes. A checkout path breaks when the checkout moves. |
 | Unreadable tracker index | Block the shell call with `TRACKER_INDEX_INVALID` | Fall back to built-in write commands; allow | A named reason tells the user what to fix; a built-in fallback would be the code-held list the index replaces, and allowing hands the tracker to every agent. |
+| `gh` built-in aliases | Map `issue new`, `pr new`, `repo new` to `create` before every `gh` rule and the tracker index match (gh 2.106) | List the aliases as tracker index commands; no mapping | The mapping covers `gh pr new` and `gh repo new`, which are not tracker operations, and keeps commands the adapter never runs out of the index. The mapping is read from gh 2.106, so a built-in alias a later release adds is not mapped until it is listed. |
+| User `gh` aliases and extensions | No rule | Block a `gh` part whose first word is not a built-in top-level command | An allowlist ties the guard to one `gh` release and blocks every extension until listed; a user alias is set up by the user on their own machine, the same class as `eval`. |
 | `gh` flags before the subcommand words | Blocked | Skip `gh`'s global flags, as for `git` | `gh` accepts flags anywhere before the subcommand words, and which ones take a value depends on the subcommand, so a flag-skipping parser guesses wrong on some flag and reads its value as the subcommand. Forge's own commands never put a flag there. |
 
 ## Open Questions & Future Decisions
@@ -187,7 +191,8 @@ The installer registers the adapter under `PreToolUse` with no matcher, so every
 2. ✅ Plugin agents report `agent_type` as `forge:forge-<role>` (second sandbox probe).
 
 ### Deferred
-1. The workstream lookup assumes a subagent's hook input carries the Hub's `session_id`, the same value the Hub reads from its environment and stores as `holder_session`. The first test of the adapter confirms this against a real session; if it does not hold, the lookup key changes before any other guard work lands.
+1. `gh pr checkout` (and its built-in alias `gh pr co`) moves `HEAD` to a pull request's branch, as `git checkout` does, and no rule blocks it; the router's HEAD checks catch it afterward. A rule for it belongs beside the branch-movement rules.
+2. The workstream lookup assumes a subagent's hook input carries the Hub's `session_id`, the same value the Hub reads from its environment and stores as `holder_session`. The first test of the adapter confirms this against a real session; if it does not hold, the lookup key changes before any other guard work lands.
 
 ## References
 
