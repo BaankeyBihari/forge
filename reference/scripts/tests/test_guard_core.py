@@ -56,8 +56,9 @@ def ctx(workstream, tmp_path, guard):
             payload["target"] = str(target)
         if command is not None:
             payload["command"] = command
-        return guard.decide(payload)
+        return call.guard.decide(payload)
 
+    call.guard = guard
     call.ws = workstream
     call.scratch = scratch
     call.sd = workstream["state_path"].parent
@@ -507,6 +508,357 @@ def test_git_global_options_are_skipped(ctx, command):
 def test_global_options_do_not_hide_allowed_commands(ctx):
     assert bash(ctx, "forge-dev", "git -C . status")["allow"] is True
     assert bash(ctx, "forge-dev", "git --no-pager log -1")["allow"] is True
+
+
+# ------------------------------------------------------------ idea / triage flows
+
+
+def set_flow(ctx, flow):
+    from conftest import read_state, write_state
+    state = read_state(ctx.ws["state_path"])
+    state["identity"]["flow"] = flow
+    write_state(ctx.ws["state_path"], state)
+
+
+def dispatch_planner(ctx, mode):
+    from conftest import read_state, write_state
+    state = read_state(ctx.ws["state_path"])
+    state["lifecycle"]["dispatched"] = {"dispatch_id": "d-123", "agent": "forge-planner", "mode": mode,
+                                        "base_sha": "0" * 40}
+    write_state(ctx.ws["state_path"], state)
+
+
+# @spec GUARD-WRITE-010
+def test_planner_in_propose_mode_writes_proposal(ctx):
+    dispatch_planner(ctx, "propose")
+    assert write(ctx, "forge-planner", ctx.sd / "proposal.md")["allow"] is True
+
+
+# @spec GUARD-WRITE-010
+@pytest.mark.parametrize("agent", [a for a in AGENTS if a != "forge-planner"])
+def test_proposal_blocked_for_other_agents(ctx, agent):
+    dispatch_planner(ctx, "propose")
+    assert blocked(write(ctx, agent, ctx.sd / "proposal.md"), "BOUNDARY_VIOLATION")
+
+
+# @spec GUARD-WRITE-010
+def test_proposal_blocked_for_planner_in_other_modes(ctx):
+    dispatch_planner(ctx, "auto")
+    assert blocked(write(ctx, "forge-planner", ctx.sd / "proposal.md"), "BOUNDARY_VIOLATION")
+
+
+# @spec GUARD-WRITE-010
+def test_proposal_blocked_when_another_agent_is_dispatched(ctx):
+    dispatched(ctx, "forge-dev")
+    assert blocked(write(ctx, "forge-planner", ctx.sd / "proposal.md"), "BOUNDARY_VIOLATION")
+
+
+# @spec GUARD-WRITE-010
+def test_proposal_blocked_without_dispatch(ctx):
+    assert blocked(write(ctx, "forge-planner", ctx.sd / "proposal.md"), "BOUNDARY_VIOLATION")
+
+
+# @spec GUARD-WRITE-010
+def test_only_proposal_md_beside_state_is_allowed(ctx):
+    dispatch_planner(ctx, "propose")
+    for target in [ctx.sd / "other.md", ctx.sd / "sub/proposal.md", ctx.ws["repo"] / "proposal.md"]:
+        assert blocked(write(ctx, "forge-planner", target), "BOUNDARY_VIOLATION"), target
+
+
+# @spec GUARD-WRITE-011
+@pytest.mark.parametrize("flow", ["idea", "triage"])
+@pytest.mark.parametrize("path", ["tests/test_a.py", "docs/design.md", "PLAN.md", "src/a.py", "README.md"])
+def test_idea_and_triage_flows_block_worktree_writes(ctx, flow, path):
+    set_flow(ctx, flow)
+    for agent in AGENTS:
+        assert blocked(write(ctx, agent, ctx.ws["worktree"] / path), "BOUNDARY_VIOLATION"), (agent, path)
+
+
+# @spec GUARD-WRITE-011
+@pytest.mark.parametrize("flow", ["idea", "triage"])
+def test_idea_flow_still_allows_proposal_and_scratchpad(ctx, flow):
+    set_flow(ctx, flow)
+    dispatch_planner(ctx, "propose")
+    assert write(ctx, "forge-planner", ctx.sd / "proposal.md")["allow"] is True
+    assert write(ctx, "forge-dev", ctx.scratch / "t.txt")["allow"] is True
+
+
+# @spec GUARD-WRITE-011
+def test_build_flow_worktree_writes_unchanged(ctx):
+    assert write(ctx, "forge-dev", ctx.ws["worktree"] / "src/a.py")["allow"] is True
+
+
+# @spec GUARD-WRITE-007
+def test_write_outside_every_rule_still_blocked_with_proposal_rule(ctx, tmp_path):
+    dispatch_planner(ctx, "propose")
+    assert blocked(write(ctx, "forge-planner", tmp_path / "random.txt"), "BOUNDARY_VIOLATION")
+
+
+# ---------------------------------------------------------------- tracker index
+
+REPO_REFERENCE = Path(__file__).resolve().parents[2]
+
+
+def use_index(ctx, tmp_path, index):
+    """Points ctx at a copy of guard_core.py whose directory holds `index` as trackers.json.
+
+    `index` is a dict (written as JSON), a str (written verbatim), or None (no file).
+    """
+    import importlib.util
+    import shutil
+    d = tmp_path / f"guardcopy{len(list(tmp_path.glob('guardcopy*')))}"
+    d.mkdir()
+    for p in Path(ctx.guard.__file__).parent.glob("*.py"):
+        shutil.copy(p, d / p.name)
+    if index is not None:
+        (d / "trackers.json").write_text(index if isinstance(index, str) else json.dumps(index))
+    spec = importlib.util.spec_from_file_location("guard_core_copy", d / "guard_core.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    ctx.guard = module
+    return d / "trackers.json"
+
+
+def tracker(write_cmds=(), read_cmds=()):
+    ops = {}
+    if write_cmds:
+        ops["file"] = {"access": "write", "commands": list(write_cmds)}
+    if read_cmds:
+        ops["read"] = {"access": "read", "commands": list(read_cmds)}
+    return {"jira": {"skill": "forge-jira", "operations": ops}}
+
+
+def one_op(op):
+    return json.dumps({"jira": {"skill": "s", "operations": {"o": op}}})
+
+
+# @spec GUARD-TRK-001
+def test_index_is_read_on_each_bash_call(ctx, tmp_path):
+    path = use_index(ctx, tmp_path, tracker(["jira issue create"]))
+    assert blocked(bash(ctx, "forge-dev", "jira issue create"), "COMMAND_NOT_ALLOWED")
+    path.write_text(json.dumps(tracker(["jira ticket make"])))
+    assert bash(ctx, "forge-dev", "jira issue create")["allow"] is True
+    assert blocked(bash(ctx, "forge-dev", "jira ticket make"), "COMMAND_NOT_ALLOWED")
+
+
+# @spec GUARD-TRK-001
+def test_index_not_read_for_non_bash_calls(ctx, tmp_path):
+    use_index(ctx, tmp_path, None)
+    assert ctx("forge-dev", tool_name="Read")["allow"] is True
+    assert write(ctx, "forge-dev", ctx.ws["worktree"] / "src/a.py")["allow"] is True
+
+
+GOOD_OP = {"access": "write", "commands": ["jira issue create"]}
+BAD_INDEXES = {
+    "not-json": "{not json",
+    "list": "[]",
+    "string": '"x"',
+    "value-not-object": json.dumps({"jira": "x"}),
+    "skill-missing": json.dumps({"jira": {"operations": {"o": GOOD_OP}}}),
+    "skill-not-string": json.dumps({"jira": {"skill": 3, "operations": {"o": GOOD_OP}}}),
+    "operations-missing": json.dumps({"jira": {"skill": "s"}}),
+    "operations-not-object": json.dumps({"jira": {"skill": "s", "operations": []}}),
+    "op-not-object": one_op("x"),
+    "access-missing": one_op({"commands": ["a b"]}),
+    "access-invalid": one_op({"access": "admin", "commands": ["a b"]}),
+    "commands-missing": one_op({"access": "read"}),
+    "commands-not-list": one_op({"access": "read", "commands": "a b"}),
+    "command-not-string": one_op({"access": "read", "commands": [3]}),
+    "command-empty": one_op({"access": "read", "commands": [""]}),
+    "command-blank": one_op({"access": "read", "commands": ["  "]}),
+    "second-entry-bad": json.dumps({"jira": {"skill": "s", "operations": {"o": GOOD_OP}}, "bad": 1}),
+}
+
+
+# @spec GUARD-TRK-002
+@pytest.mark.parametrize("name", sorted(BAD_INDEXES))
+def test_invalid_index_blocks_bash(ctx, tmp_path, name):
+    use_index(ctx, tmp_path, BAD_INDEXES[name])
+    d = bash(ctx, "forge-reporter", "ls")
+    assert blocked(d, "TRACKER_INDEX_INVALID")
+    assert "trackers.json" in d["reason"]
+
+
+# @spec GUARD-TRK-002
+def test_missing_index_blocks_bash(ctx, tmp_path):
+    use_index(ctx, tmp_path, None)
+    d = bash(ctx, "forge-reporter", "ls")
+    assert blocked(d, "TRACKER_INDEX_INVALID")
+    assert "trackers.json" in d["reason"]
+
+
+# @spec GUARD-TRK-002
+def test_invalid_index_blocks_before_any_command_part(ctx, tmp_path):
+    use_index(ctx, tmp_path, "{bad")
+    assert blocked(bash(ctx, "forge-dev", "git push"), "TRACKER_INDEX_INVALID")
+
+
+# @spec GUARD-TRK-002
+def test_empty_index_object_is_valid(ctx, tmp_path):
+    use_index(ctx, tmp_path, {})
+    assert bash(ctx, "forge-dev", "ls")["allow"] is True
+
+
+# @spec GUARD-TRK-003
+def test_command_match_is_a_word_prefix(ctx, tmp_path):
+    use_index(ctx, tmp_path, tracker(["jira issue create"]))
+    assert blocked(bash(ctx, "forge-dev", "jira issue create"), "COMMAND_NOT_ALLOWED")
+    assert blocked(bash(ctx, "forge-dev", "jira issue create --title x"), "COMMAND_NOT_ALLOWED")
+    assert bash(ctx, "forge-dev", "jira issue created")["allow"] is True
+    assert bash(ctx, "forge-dev", "jira issue")["allow"] is True
+    assert bash(ctx, "forge-dev", "jira issue view 3")["allow"] is True
+    assert bash(ctx, "forge-dev", "echo jira issue create")["allow"] is True
+
+
+# @spec GUARD-TRK-003
+def test_command_word_is_compared_by_basename(ctx, tmp_path):
+    use_index(ctx, tmp_path, tracker(["jira issue create"]))
+    assert blocked(bash(ctx, "forge-dev", "/usr/local/bin/jira issue create"), "COMMAND_NOT_ALLOWED")
+
+
+# @spec GUARD-TRK-003
+def test_single_word_command_matches_any_arguments(ctx, tmp_path):
+    use_index(ctx, tmp_path, tracker(["jiractl"]))
+    assert blocked(bash(ctx, "forge-dev", "jiractl anything at all"), "COMMAND_NOT_ALLOWED")
+
+
+# @spec GUARD-CMD-001
+@pytest.mark.parametrize("command", ["echo hi && jira issue create", "ls; jira issue create", "FOO=1 jira issue create",
+                                     "env -i X=1 jira issue create", "bash -c 'jira issue create'",
+                                     "true || jira issue create", "ls | jira issue create"])
+def test_index_write_command_words_are_checked(ctx, tmp_path, command):
+    use_index(ctx, tmp_path, tracker(["jira issue create"]))
+    assert blocked(bash(ctx, "forge-dev", command), "COMMAND_NOT_ALLOWED")
+
+
+# @spec GUARD-CMD-013
+@pytest.mark.parametrize("tracker_name", [None, "github", "jira"])
+def test_index_write_commands_only_by_reporter(ctx, tmp_path, tracker_name):
+    from conftest import read_state, write_state
+    use_index(ctx, tmp_path, tracker(["jira issue create"]) | {
+        "github": {"skill": "forge-github-gh",
+                   "operations": {"f": {"access": "write", "commands": ["gh issue create"]}}}})
+    state = read_state(ctx.ws["state_path"])
+    state["identity"]["tracker"] = tracker_name
+    write_state(ctx.ws["state_path"], state)
+    for command in ["jira issue create", "gh issue create --title x"]:
+        assert bash(ctx, "forge-reporter", command)["allow"] is True, command
+        for agent in AGENTS:
+            if agent != "forge-reporter":
+                assert blocked(bash(ctx, agent, command), "COMMAND_NOT_ALLOWED"), (agent, command)
+
+
+# @spec GUARD-CMD-013
+def test_index_read_commands_are_open_to_everyone(ctx, tmp_path):
+    use_index(ctx, tmp_path, tracker(["jira issue create"], ["jira issue view"]))
+    for agent in AGENTS:
+        assert bash(ctx, agent, "jira issue view 3")["allow"] is True, agent
+
+
+# @spec GUARD-CMD-013
+def test_real_index_gh_issue_create_and_comment_only_by_reporter(ctx):
+    for command in ["gh issue create --title x", "gh issue comment 3 -b hi"]:
+        assert bash(ctx, "forge-reporter", command)["allow"] is True, command
+        for agent in AGENTS:
+            if agent != "forge-reporter":
+                assert blocked(bash(ctx, agent, command), "COMMAND_NOT_ALLOWED"), (agent, command)
+
+
+# @spec GUARD-CMD-006
+def test_issue_comment_is_not_in_the_fixed_gh_list(ctx, tmp_path):
+    use_index(ctx, tmp_path, {})  # no write commands in the index: the fixed list alone decides
+    assert bash(ctx, "forge-scout", "gh issue comment 3 -b hi")["allow"] is True
+    assert blocked(bash(ctx, "forge-scout", "gh pr comment 3 -b hi"), "COMMAND_NOT_ALLOWED")
+
+
+# @spec GUARD-CMD-012
+@pytest.mark.parametrize("command", ["gh --repo a/b issue create", "gh -R a/b issue view 3", "gh --version",
+                                     "gh issue --repo a/b create", "gh issue -R a/b comment 3",
+                                     "gh pr -R a/b view 3", "gh repo --help"])
+def test_gh_flags_before_the_subcommand_are_blocked(ctx, command):
+    for agent in ["forge-reporter", "forge-scout", "forge-dev"]:
+        assert blocked(bash(ctx, agent, command), "COMMAND_NOT_ALLOWED"), (agent, command)
+
+
+# @spec GUARD-CMD-012
+@pytest.mark.parametrize("command", ["gh api -X GET repos/a/b", "gh api --method GET repos/a/b",
+                                     "gh issue view 3 --repo a/b", "gh pr view 3 -R a/b", "gh issue list --json number"])
+def test_gh_flags_after_the_subcommand_pass(ctx, command):
+    assert bash(ctx, "forge-scout", command)["allow"] is True
+
+
+# @spec GUARD-CMD-012
+def test_gh_flag_check_applies_through_wrappers(ctx):
+    assert blocked(bash(ctx, "forge-reporter", "bash -c 'gh -R a/b issue create'"), "COMMAND_NOT_ALLOWED")
+
+
+# @spec GUARD-CMD-016
+@pytest.mark.parametrize("command, reporter_ok", [("gh issue new --title x", True), ("gh pr new --fill", True),
+                                                  ("gh repo new x", False)])
+def test_new_is_read_as_create(ctx, command, reporter_ok):
+    assert bash(ctx, "forge-reporter", command)["allow"] is reporter_ok
+    assert blocked(bash(ctx, "forge-scout", command), "COMMAND_NOT_ALLOWED")
+    assert blocked(bash(ctx, "forge-dev", command), "COMMAND_NOT_ALLOWED")
+
+
+# @spec GUARD-CMD-016
+def test_issue_new_matches_the_index_as_create(ctx, tmp_path):
+    use_index(ctx, tmp_path, {"github": {"skill": "s", "operations": {
+        "f": {"access": "write", "commands": ["gh issue create"]}}}})
+    assert blocked(bash(ctx, "forge-scout", "gh issue new"), "COMMAND_NOT_ALLOWED")
+    assert bash(ctx, "forge-reporter", "gh issue new")["allow"] is True
+
+
+# @spec GUARD-CMD-014
+@pytest.mark.parametrize("sub", ["issue edit", "issue close", "issue reopen", "issue delete", "issue transfer",
+                                 "issue lock", "issue unlock", "issue pin", "issue unpin", "issue develop",
+                                 "label create", "label edit", "label delete", "label clone", "issue artifact"])
+@pytest.mark.parametrize("tail", ["", " 3", " 3 --reason x"])
+def test_gh_issue_and_label_mutations_blocked_for_everyone(ctx, sub, tail):
+    for agent in ["forge-reporter", "forge-publisher", "forge-scout", "forge-dev"]:
+        assert blocked(bash(ctx, agent, f"gh {sub}{tail}"), "COMMAND_NOT_ALLOWED"), (agent, sub, tail)
+
+
+# @spec GUARD-CMD-014
+def test_gh_issue_and_label_reads_allowed(ctx):
+    for command in ["gh issue view 3", "gh issue list", "gh label list"]:
+        assert bash(ctx, "forge-scout", command)["allow"] is True, command
+
+
+# @spec GUARD-CMD-015
+@pytest.mark.parametrize("command", ["gh issue edit 3", "gh issue artifact", "gh label delete x", "gh repo delete a/b",
+                                     "gh pr merge 3", "gh release create v1", "gh --repo a/b issue create",
+                                     "git reset --hard", "git rebase main", "git push --force",
+                                     "git push --mirror"])
+def test_index_write_match_does_not_allow_always_blocked_commands(ctx, tmp_path, command):
+    words = command.split()
+    prefixes = [" ".join(words[:2]), " ".join(words[:3]), words[0]]
+    use_index(ctx, tmp_path, {"t": {"skill": "s", "operations": {
+        "w": {"access": "write", "commands": prefixes}}}})
+    for agent in ["forge-reporter", "forge-publisher"]:
+        assert blocked(bash(ctx, agent, command), "COMMAND_NOT_ALLOWED"), (agent, command)
+
+
+# @spec GUARD-TRK-004, GUARD-TRK-005
+def test_reference_index_github_entry():
+    index = json.loads((REPO_REFERENCE / "trackers.json").read_text())
+    gh = index["github"]
+    assert gh["skill"] == "forge-github-gh"
+    ops = gh["operations"]
+    writes = {k: v["commands"] for k, v in ops.items() if v["access"] == "write"}
+    assert writes == {"file_issue": ["gh issue create"], "comment_issue": ["gh issue comment"]}
+    assert ops["read_issue"]["access"] == "read"
+    assert ops["read_issue"]["commands"] == ["gh issue view", "gh api", "gh pr view"]
+    assert ops["search_related"]["access"] == "read"
+    assert ops["search_related"]["commands"] == ["gh issue list", "gh pr list"]
+
+
+# @spec GUARD-TRK-006
+def test_scripts_index_is_a_symlink_to_the_reference_index():
+    link = REPO_REFERENCE / "scripts" / "trackers.json"
+    assert link.is_symlink()
+    assert os.readlink(link) == "../trackers.json"
+    assert link.resolve() == (REPO_REFERENCE / "trackers.json").resolve()
 
 
 # ------------------------------------------------------------------------ order
