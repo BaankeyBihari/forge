@@ -35,32 +35,50 @@ Run `python3 $S/forge_hub.py classify <each word of the argument, quoted>`, then
 | `issue` | Start (section 2) with `--issue <ref>` |
 | `pr` | Start with `--pr <ref>` |
 | `adopt` | Start with `--branch <branch>` |
-| `idea` | Start with `--idea --name <slug> --task-file FILE`, the file holding `text` (section 2) |
-| `triage` | Start with `--triage <ref>`, the `text` (when present) passed as `--task-file` (section 2). With no `ref`, ask the user for an issue |
+| `idea` | Start with `--idea --name <slug> --task-file FILE`, the file holding `text` (section 2, *Idea*) |
+| `triage` | Triage intake (section 2, *Triage intake*), then start with `--triage <ref>` |
 | `describe` | Start with `--name <slug>` (section 2) |
 | `unknown` | Ask with `AskUserQuestion`: start a new workstream named `<workstream>`, or show the list |
 | `invalid` | Show `detail`. Do nothing else |
 
 A start kind (`issue`, `pr`, `adopt`, `idea`, `triage`, `describe`, `unknown`) may also carry `mode`: the user typed `/forge --mode <mode> ...`.
 
-<!-- @spec CMD-START-001, CMD-START-002, CMD-START-003, CMD-START-004, CMD-START-005, CMD-START-006, CMD-START-007 -->
+<!-- @spec CMD-START-001, CMD-START-002, CMD-START-003, CMD-START-004, CMD-START-005, CMD-START-006, CMD-START-007, CMD-START-010, CMD-START-011, CMD-START-012, CMD-START-013, CMD-START-014 -->
 ## 2. Start a workstream
 
 ```bash
-python3 $S/resolve_state.py new (--issue REF | --pr REF | --branch NAME | --name SLUG [--task-file FILE]) --worktree-root .claude/worktrees H
+python3 $S/resolve_state.py new (--issue REF | --pr REF | --branch NAME | --name SLUG [--task-file FILE] | --idea --name SLUG --task-file FILE | --triage REF [--task-file FILE]) --worktree-root .claude/worktrees H
 ```
 
-- For `describe`, derive a slug of two to five words from the text (`rate-limit-login`): lowercase letters, digits, `.`, `_`, `-`; never `list`, `pr`, `adopt`, `stop`, `resume`, `mode`, or `drop`. When the text gives nothing to name, ask the user for a name.
+- For `describe`, derive a slug of two to five words from the text (`rate-limit-login`): lowercase letters, digits, `.`, `_`, `-`; never `list`, `pr`, `adopt`, `stop`, `resume`, `mode`, `drop`, `idea`, or `triage`, and never starting with `idea-` or `triage-`. When the text gives nothing to name, ask the user for a name.
 - For `describe`, also write the user's **whole text, unchanged**, to `task.txt` in your scratch directory with your file-write tool (never a heredoc), and pass it as `--task-file`. The planner and reviewer read it as `task.md`, so they work from the user's own words.
-- Add `--base <branch>` only when the user named a base branch. Add `--set mode=<mode>` when the classification carries `mode`. Add any other `--set KEY=VALUE` only for settings the user asked for.
+- **Idea.** Derive the slug from `text` as for `describe`, write the whole `text`, unchanged, to a file in your scratch directory with your file-write tool, and run `new --idea --name <slug> --task-file <file> --worktree-root .claude/worktrees H`.
+- Add `--base <branch>` only when the user named a base branch and the workstream is neither `idea` nor `triage`. Add `--set mode=<mode>` when the classification carries `mode`. Add any other `--set KEY=VALUE` only for settings the user asked for.
 
 | `status` | Do |
 |---|---|
 | `CREATED` | `EnterWorktree` with `worktree_path`, then route with a `start` event (section 4) |
 | `BASE_CONFIRM_REQUIRED` | Ask the user to confirm stacking on `base`; on yes, run `new` again with `--base-confirmed` |
-| `DUPLICATE`, `STATE_EXISTS` | Offer to resume the named workstream. If the classification carried `mode`, say it was not applied and that `/forge mode <mode>` switches it |
+| `DUPLICATE`, `STATE_EXISTS` | Name the open workstream and offer to resume it. For `new --idea` with `STATE_EXISTS`, also offer to start the idea under another name the user gives. If the classification carried `mode`, say it was not applied and that `/forge mode <mode>` switches it |
 | `BRANCH_CHECKED_OUT` | Say the branch is checked out at `worktree_path` and must be switched away there first. Start nothing |
-| `BRANCH_EXISTS`, `GH_FAILED` | Report the status and detail. Start nothing |
+| `BRANCH_EXISTS`, `GH_FAILED`, `FETCH_FAILED`, `BASE_NOT_FOUND` | Report the status and detail. Start nothing |
+| `NO_TRACKER` | Say idea and triage workstreams need a GitHub `origin` to read or file issues and this repository has none. Offer no switch between `idea` and `triage`. Start nothing |
+| `NO_COMMITS` | Say the repository has no commits yet, so there is no code to study. Start nothing |
+
+### Triage intake
+
+<!-- @spec CMD-TRI-001, CMD-TRI-002, CMD-TRI-003, CMD-TRI-004, CMD-TRI-005, CMD-TRI-006, CMD-TRI-007, CMD-TRI-008, CMD-TRI-009, CMD-TRI-010 -->
+For `triage`, settle the issue and the notes before `new --triage`:
+
+1. With no `ref`, start nothing and ask one `AskUserQuestion`: switch to `idea`, give an issue, or cancel.
+   - Switch to `idea`: take the classification's `text` as the idea's text, asking the user for it when there is none. Empty or whitespace-only: start nothing. Otherwise start as *Idea*, with no further intake.
+   - Give an issue: run `python3 $S/forge_hub.py classify triage <each word of the answer, quoted>` and take its `ref`. With no `ref`, say the answer is not an issue of this repository and ask the three-way question again.
+   - Cancel: start nothing.
+2. With a `ref` and a `text` on the command line, run `new --triage` without asking anything.
+3. Otherwise, when the notes (step 4) are empty or only whitespace, ask once whether the user has anything to add: what they want from the issue, a log, or reference docs by path or link. Accept an empty answer.
+4. Notes are the command line's `text`, any `text` of the answer that settled the issue, and any answer to step 3, in that order, joined by newlines, leaving out each that is absent or empty.
+5. When the notes hold a character other than whitespace, write them, unchanged, to a file in your scratch directory with your file-write tool and pass it as `--task-file`; give a reference doc as the path or link the user gave, never as a copy. Otherwise pass no `--task-file`.
+6. Run `python3 $S/resolve_state.py new --triage <ref> [--task-file FILE] --worktree-root .claude/worktrees H`.
 
 <!-- @spec CMD-RESUME-001, CMD-RESUME-002, CMD-RESUME-005, CMD-RESUME-006, CMD-RESUME-007, CMD-RESUME-008, CMD-MEM-001 -->
 ## 3. Resume a workstream
@@ -87,7 +105,7 @@ Run `python3 $S/forge_hub.py brief H [--workstream SLUG]`. It wakes the workstre
 
 When the user declines, write a `hub` memory entry recording where the workstream stands (section 8), then run `resolve_state.py release --workstream <slug> H`.
 
-<!-- @spec CMD-LOOP-001, CMD-LOOP-002, CMD-LOOP-007, CMD-LOOP-008, CMD-LOOP-010 -->
+<!-- @spec CMD-LOOP-001, CMD-LOOP-002, CMD-LOOP-007, CMD-LOOP-008, CMD-LOOP-010, CMD-LOOP-011 -->
 ## 4. The routing loop
 
 Route with at most one event:
@@ -106,7 +124,8 @@ Then act on `action`, and repeat until one ends the loop:
 | `pause` | Present the pause (section 5) |
 | `stop` | Report `status` and `detail`. For `KILL_SWITCH`, name the files in `detail` and say `/forge resume` clears them. For `ENVELOPE_INVALID`, offer a retry (section 6). End the loop |
 | `mode_set` | Section 9 |
-| `close`, `done` | Close the workstream (section 7) |
+| `close` with `promote` | Promote the workstream (section 7a) |
+| `done`, or `close` without `promote` | Close the workstream (section 7) |
 
 <!-- @spec CMD-LOOP-003 -->
 **Dispatch.** Start the subagent named by `invoke.dispatch_as` (the agent's name as this install needs it) with exactly this prompt and nothing else:
@@ -132,7 +151,7 @@ Write your result envelope to <state dir>/envelopes/<invoke.dispatch_id>.json.
 <!-- @spec CMD-PAUSE-001, CMD-PAUSE-002, CMD-PAUSE-003, CMD-PAUSE-004 -->
 ## 5. Pauses
 
-**Questions** — `plan_approval`, `council_signoff`, `findings_signoff`, `human_code_approval`, `publish_approval`, `report_approval`, `ci_none`, `dirty_tree`, `attempt_limit`: ask with `AskUserQuestion`, showing `question` and the files in `context_refs` that matter, then route the answer.
+**Questions** — `plan_approval`, `council_signoff`, `findings_signoff`, `human_code_approval`, `publish_approval`, `report_approval`, `promotion`, `ci_none`, `dirty_tree`, `attempt_limit`: ask with `AskUserQuestion`, showing `question` and the files in `context_refs` that matter, then route the answer.
 
 **Outside work** — `edit_window`, `manual_merge`: show `question` and what to do (make edits and commit them; merge the branch into its base yourself). Do not ask. End your turn. A later message saying the work is done, or `/forge`, answers it with `continue` or `done`; any other message is handled normally and the pause stays.
 
@@ -146,14 +165,16 @@ python3 $S/forge_hub.py answer --state <state_path> --decision <decision> [--opt
 
 Write the user's notes to a file in the session scratchpad with your file-write tool and pass it as `--notes-file`. Route with the returned `event_path`. `NOT_PAUSED` means nothing is waiting: route with no event.
 
-<!-- @spec CMD-PAUSE-005, CMD-PAUSE-006, CMD-PAUSE-007, CMD-PAUSE-008, CMD-PAUSE-009 -->
+<!-- @spec CMD-PAUSE-005, CMD-PAUSE-006, CMD-PAUSE-007, CMD-PAUSE-008, CMD-PAUSE-009, CMD-PAUSE-010, CMD-PAUSE-011, CMD-PAUSE-012, CMD-PAUSE-013, CMD-PAUSE-014, CMD-PAUSE-015, CMD-PAUSE-016, CMD-STASH-001, CMD-STASH-002, CMD-STASH-003 -->
 | Pause | How to ask |
 |---|---|
 | `publish_approval` | Three choices: approve and push (`approve`, `--option push`), approve and merge (`approve`, `--option merge`), hold (`hold`). When the payload has `no_origin`, only approve and merge, and hold |
-| `council_signoff` | Show the decision matrix from the ruling's `matrix_ref` file. Approve sends `approve` with `--option <chosen option's label>`. Reject asks for notes. When the options do not fit `AskUserQuestion`, show the matrix as text and ask in prose |
-| `plan_approval`, `report_approval` | `revise` asks for notes first |
+| `council_signoff` | Show the decision matrix from the ruling's `matrix_ref` file. Approve sends `approve` with `--option <chosen option's label>`. Reject asks for notes. In an idea or triage workstream, offer `leave_open` as a third choice: ask for optional notes and, when the user gives any, pass them unchanged as `--notes-file`. When the options do not fit `AskUserQuestion`, show the matrix as text and ask in prose |
+| `plan_approval`, `report_approval` | `revise` (and `replan` for `report_approval`) asks for notes first |
+| `report_approval` | Show the drafted text from the `report` of the envelope in `context_refs` whole: `title` and `body` for an issue, the target `issue` and `body` for a comment, the pull request or review fields otherwise. In an idea or triage workstream offer `approve` (send the draft), `revise` (the reporter rewords it), and `replan` (the planner reworks the proposal, then a new draft follows) |
+| `promotion` | Show the pause's `question`, which names `lifecycle.report_url`, as the issue filed or comment posted. Offer `promote` (close the study and start a build workstream for the issue with the proposal as its task) and `close` |
 | `human_code_approval` | Show the paths and line ranges. `reject` asks for notes first |
-| `dirty_tree` | `checkpoint`: in the workstream worktree run `git add -A && git commit -m "wip(user): partial implementation"` (no Forge trailers). `stash`: run `git stash push --include-untracked`. If `git status --porcelain` there prints nothing, run neither; just answer. If git fails, report git's message and ask again without routing. Then answer with the choice |
+| `dirty_tree` | In an idea or triage workstream offer `stash` as the only choice. `checkpoint`: in the workstream worktree run `git add -A && git commit -m "wip(user): partial implementation"` (no Forge trailers). `stash`: in the worktree run `git stash push -u -m "forge:<workstream>"`, then `git stash list --format='%H %gs'`, take the first entry whose subject ends in `: forge:<workstream>`, report its SHA, and say `git stash apply <sha>` restores it. Never run `git stash pop`, `apply`, or `drop`. If `git status --porcelain` there prints nothing, run neither; just answer. If git fails, report git's message and ask again without routing. Then answer with the choice |
 | Any other | The router's `options` as labels, verbatim |
 
 <!-- @spec CMD-LOOP-006 -->
@@ -165,6 +186,22 @@ When `envelope` returns `ENVELOPE_UNREADABLE`, or the router stops with `ENVELOP
 ## 7. Close
 
 Ask whether to remove the worktree. Leave it with `ExitWorktree`, keeping it on disk. Then run `python3 $S/resolve_state.py close --workstream <slug> H`, adding `--remove-worktree` only when the user said yes. On `WORKTREE_DIRTY`, report git's message and say that `/forge <workstream>` retries the close.
+
+<!-- @spec CMD-PROM-001, CMD-PROM-002, CMD-PROM-003, CMD-PROM-004, CMD-PROM-005, CMD-PROM-006, CMD-PROM-007, CMD-PROM-008 -->
+## 7a. Promote
+
+Ask whether to remove the study's worktree. Leave it with `ExitWorktree`, keeping it on disk. Then run `python3 $S/resolve_state.py promote --workstream <slug> --worktree-root .claude/worktrees H`, adding `--remove-worktree` only when the user said yes.
+
+| `status` | Do |
+|---|---|
+| `PROMOTED` | Say which build workstream started, `EnterWorktree` with its `worktree_path`, and route it with a `start` event (section 4) |
+| `WORKTREE_DIRTY` without `workstream` | Report the uncommitted paths and say `/forge <workstream>` retries the promotion |
+| `LOCKED` | Show the holder of the build workstream and say the study stays open |
+| `PROMOTE_NOT_REQUESTED`, or `NOT_HOLDER` or `STATE_INVALID` without `workstream` | Report the status and `detail`. End the loop |
+| `DUPLICATE`, `STATE_EXISTS`, `BRANCH_EXISTS`, `BRANCH_CHECKED_OUT`, `GH_FAILED`, `FETCH_FAILED`, `BASE_NOT_FOUND` | Report it as for starting (section 2), without the remark about a `mode`, and say the study stays open and `/forge <workstream>` retries the promotion |
+| `WORKTREE_DIRTY`, `NOT_HOLDER`, `STATE_INVALID` with `workstream` | Report git's message, run `resolve_state.py release --workstream <that build workstream> H`, and say `/forge <study>` finishes the promotion |
+
+When `promote` exits with a usage error, report its message, say the study stays open, and end the loop.
 
 <!-- @spec CMD-MEM-002, CMD-MEM-003, CMD-MEM-004 -->
 ## 8. Hub memory
