@@ -13,10 +13,12 @@ The Commander decides nothing the router or `resolve_state.py` can decide. Its j
 
 Two parts:
 
-- **`forge_hub.py`** (in `reference/scripts/`, Python standard library only) does the Commander's mechanical work: classifying the `/forge` argument, composing the resume brief, picking up a spoke's result envelope, and building the event for a user's answer. It has no Claude-specific content, so another CLI's Commander can reuse it.
+- **`forge_hub.py`** (in `reference/scripts/`, Python standard library only) does the Commander's mechanical work: classifying the `/forge` argument, composing the resume brief and the workstream list, picking up a spoke's result envelope, and building the event for a user's answer. It has no Claude-specific content, so another CLI's Commander can reuse it.
 - **`claude/skills/forge/SKILL.md`** is the Claude Code procedure: which tool to call for each status and decision the scripts return. Its behaviors are checked by running a workstream in the vendored sandbox, not by pytest.
 
-Every `forge_hub.py` subcommand prints one JSON object on stdout and exits `0`; a usage error exits `2`, and `classify` or `brief` run outside a git repository exits `1`, each with the message on stderr.
+Every `forge_hub.py` subcommand prints one JSON object on stdout and exits `0`; a usage error exits `2`, and `classify`, `brief`, or `list` run outside a git repository exits `1`, each with the message on stderr.
+
+The Commander drives every flow the router runs: `build`, `pr_review`, `idea`, and `triage` (`identity.flow`). An idea or triage workstream studies a change without making it: its worktree is detached at the default branch, nothing commits there, and it ends by filing an issue or commenting on one, then closing or promoting into a build workstream.
 
 ## Identity Passed to Every Script
 
@@ -40,8 +42,11 @@ The words of `/forge`'s argument, joined by single spaces, are classified by the
 | `resume` | `continue` | Clear the kill switch, then as for `current` |
 | `mode` and one of the six mode names, and nothing else | `mode` | Switch the current workstream's mode (see *Switching mode*) |
 | `drop`, a word naming a workstream directory of this repository, and at least one more word | `drop` | Abandon that workstream (see *Dropping a workstream*) |
-| `--mode <mode>` followed by an argument that does not start with `--mode` and classifies as `issue`, `pr`, `adopt`, `unknown`, or `describe` | that kind, with `mode` | Start the workstream in that mode |
+| `--mode <mode>` followed by an argument that does not start with `--mode` and classifies as `issue`, `pr`, `adopt`, `idea`, `triage`, `unknown`, or `describe` | that kind, with `mode` | Start the workstream in that mode |
 | `--mode` followed by anything else | `invalid` | Show the expected form |
+| `idea` followed by at least one word | `idea` | Start an `idea` workstream with `new --idea` |
+| `triage` followed by exactly one word that is `#<n>`, `<n>`, or a GitHub issue URL of this repository | `triage` | Start a `triage` workstream with `new --triage <ref>` |
+| `idea` alone, `triage` alone, or `triage` followed by one word that is not such an issue reference | `invalid` | Show the expected form |
 | `pr <ref>`, or a GitHub pull request URL | `pr` | Start a `pr_review` workstream with `new --pr <ref>` |
 | `adopt <branch>` | `adopt` | Start a workstream on that existing branch with `new --branch <branch>` |
 | `pr` or `adopt` followed by anything but one word | `invalid` | Show the expected form |
@@ -52,19 +57,28 @@ The words of `/forge`'s argument, joined by single spaces, are classified by the
 
 Output is `{"kind": ..., "ref"?: ..., "branch"?: ..., "workstream"?: ..., "text"?: ..., "mode"?: ..., "reason"?: ..., "detail"?: ...}`. For `drop`, `workstream` is the first word after `drop` and `reason` the rest, joined by single spaces. `mode` followed by one word that is not a mode name, and `stop` or `resume` followed by anything, are `invalid`: they are almost always typos, never task descriptions. Text that starts with `drop` but does not fit its row ("drop support for Python 2") falls through to the later rules, so it starts a workstream like any description. `--mode` counts only as the first word, and the task text passed on excludes it. The `unknown` kind keeps a mistyped workstream name from silently starting a new workstream.
 
+For `idea`, `text` is the words after `idea`, joined by single spaces; for `triage`, `ref` is the word after `triage`. An issue URL is of this repository when its owner and repository, passed through the workstream slug rule, equal the current repository's `<org>` and `<repo>` (workstream-state design), so a triage never comments on another repository's issue. Only the keyword as the first word starts these flows: text that merely mentions an idea, or starts with any other word, is a build task as before. A mode given with `--mode` before `idea` or `triage` is accepted: the router stores it and paces nothing with it, and a build workstream promoted from the study starts in it.
+
 ## Starting a Workstream
 
 For `issue`, `pr`, and `adopt`, the Commander runs `new` with the reference. For `describe`, it derives a slug of two to five words from the description (`rate-limit-login`), never one of the command words `list`, `pr`, `adopt`, `stop`, `resume`, `mode`, or `drop`, and passes `--name`; when the description gives nothing to name, it asks the user for a name. It also writes the whole description, unchanged, to a file in its scratch directory with its file-write tool and passes that file as `--task-file`, so the planner works from the user's own words. It passes `--base` only when the user named a base branch, `--set mode=<mode>` when `classify` returned a `mode`, and other `--set` values only for settings the user asked for. The worktree root is `.claude/worktrees`, which `resolve_state.py` resolves against the main worktree's root wherever the session is.
+
+For `idea`, the Commander derives the slug from the idea's text the same way and passes it as `--name` (the workstream becomes `idea-<slug>`), writes the idea's whole text, unchanged, to a scratch file passed as `--task-file`, and runs `new --idea`. For `triage`, it runs `new --triage <ref>`. Neither takes `--base`: the study's worktree is always detached at the default branch. It passes `--set mode=<mode>` when `classify` returned a `mode`, as for every start kind.
 
 Before starting or resuming a different workstream, the Commander releases the lock of the one it was driving in this session (`resolve_state.py release`), so the session never holds two locks.
 
 | `new` status | Commander does |
 |---|---|
 | `CREATED` | Move the session into `worktree_path`, then route with a `start` event |
-| `DUPLICATE` | Offer to resume the named workstream instead |
+| `DUPLICATE` | Name the open workstream that already tracks the issue and offer to resume it instead |
 | `BASE_CONFIRM_REQUIRED` | Ask the user to confirm stacking on that base; on yes, run `new` again with `--base-confirmed` |
 | `BRANCH_CHECKED_OUT` | Tell the user the branch is checked out at the reported path and must be switched away there first |
-| `STATE_EXISTS`, `BRANCH_EXISTS`, `GH_FAILED` | Report the status and its detail; for `STATE_EXISTS`, offer to resume |
+| `STATE_EXISTS` | Offer to resume the named workstream; for `idea`, also offer to start under another name the user gives |
+| `NO_TRACKER` | Say that idea and triage workstreams need a GitHub `origin` to read or file issues, and this repository has none |
+| `NO_COMMITS` | Say that the repository has no commits yet, so there is no code to study |
+| `BRANCH_EXISTS`, `GH_FAILED`, `FETCH_FAILED`, `BASE_NOT_FOUND` | Report the status and its detail |
+
+Every status but `CREATED` starts nothing. A slug derived for `idea` names the idea, not an existing workstream, so a `STATE_EXISTS` there is more often a coincidence of names than a request to resume; the user chooses.
 
 Moving the session uses Claude Code's `EnterWorktree` with the worktree path, which changes the session's working directory without changing any checkout.
 
@@ -81,7 +95,13 @@ The Commander runs `brief`, which wakes the workstream, and acts on the status:
 | `LOCKED` | Show the holder; on the user's confirmation, wake with `--steal` and run `brief` again |
 | `IDENTITY_MISMATCH`, `STATE_INVALID`, `DRIFT_UNKNOWN` | Report the status and its detail and stop |
 
-`list` shows each workstream's name, phase, last status, last update, lock holder (and whether it is alive), and branch, most recent first, and asks which to resume.
+`list` shows each workstream's name, flow, phase, last status, last update, lock holder (and whether it is alive), and branch, and for an idea or triage workstream the sent issue or comment link, most recent first, and asks which to resume.
+
+```text
+forge_hub.py list
+```
+
+`list` returns `resolve_state.py list`'s report with two fields added to each entry whose `status` is `OK`: `flow` (`identity.flow`) and `report_url` (`lifecycle.report_url`, `null` when absent or not yet sent). It reads `state.json` and changes nothing.
 
 ### Resume brief
 
@@ -92,7 +112,7 @@ forge_hub.py brief --holder-pid PID --holder-session ID [--workstream SLUG]
 `brief` wakes the workstream, asks the router for its next decision with `--dry-run`, loads the `hub` memory partition, and returns `{"status": "OK", "lines": [...], "pending_envelope": bool}`:
 
 ```text
-Workstream: acme/widgets/feat-rate-limit (LID, mode collab)
+Workstream: acme/widgets/feat-rate-limit (build, LID, mode collab)
 Phase: PRE_DEV (forge-verifier → PARTIAL_REMAINING)
 Progress: 1 of 3 scope patterns complete; remaining: src/limits/**, src/api/**
 Hub context: User wants per-IP limits only; account limits are a follow-up.
@@ -101,9 +121,9 @@ Next step: Dispatch forge-dev (stub) for DEV_STUB
 
 | Line | Source |
 |---|---|
-| Workstream | `identity` org, repo, workstream; `config.repo_mode`; `config.mode` |
+| Workstream | `identity` org, repo, workstream; `identity.flow`; `config.repo_mode`; `config.mode` |
 | Phase | `lifecycle.current_phase`, with `last_agent → last_status`, or `nothing run yet` |
-| Progress | Counts of `scope_manifest.completed` and `assigned`, then the `remaining` patterns; `no plan yet` while `assigned` is empty; the number of open blockers when there are any |
+| Progress | Build and `pr_review`: counts of `scope_manifest.completed` and `assigned`, then the `remaining` patterns; `no plan yet` while `assigned` is empty. Idea and triage, which have no scope: `sent <lifecycle.report_url>` once it is set, otherwise `nothing sent yet`. Either way, the number of open blockers when there are any |
 | Hub context | The first decision of the newest non-historical `hub` entry that has one, or `none recorded` |
 | Next step | See below |
 
@@ -202,7 +222,7 @@ Pauses fall into three groups:
 
 | Group | Pauses | Commander does |
 |---|---|---|
-| Questions | `plan_approval`, `council_signoff`, `findings_signoff`, `human_code_approval`, `publish_approval`, `report_approval`, `ci_none`, `dirty_tree`, `attempt_limit` | Asks with `AskUserQuestion`, then routes the answer |
+| Questions | `plan_approval`, `council_signoff`, `findings_signoff`, `human_code_approval`, `publish_approval`, `report_approval`, `promotion`, `ci_none`, `dirty_tree`, `attempt_limit` | Asks with `AskUserQuestion`, then routes the answer |
 | Outside work | `edit_window`, `manual_merge` | Shows the question and what to do (edit and commit; merge the branch), then ends its turn. A later message saying the work is done, or `/forge`, answers it; any other message is handled normally and the pause stays |
 | Not yet | Any pause that routing an answer returns again with the same kind (`publish_approval` after `hold`, which carries no `refused`; `manual_merge` before the merge), except `publish_approval` whose payload has `refused` | Shows the router's question and ends its turn |
 | Refused publish | `publish_approval` whose payload has `refused` (the publisher's reason) | Asks it like any `publish_approval`, showing the reason; the choices follow the pause's `no_origin` |
@@ -218,15 +238,40 @@ forge_hub.py answer --state PATH --decision DECISION [--option OPTION] [--notes-
 | Pause | How the answer is gathered |
 |---|---|
 | `publish_approval` | Three choices: approve and push, approve and merge, hold; approve carries `option` `push` or `merge`. When the pause's payload has `no_origin`, two: approve and merge, hold |
-| `council_signoff` | The ruling's decision matrix (its `matrix_ref` file) is shown; approve carries the chosen option's label; reject asks for notes. When the options do not fit the question tool, the matrix is shown as text and the choice asked in prose |
-| `plan_approval`, `report_approval` | `revise` asks for notes |
+| `council_signoff` | The ruling's decision matrix (its `matrix_ref` file) is shown; approve carries the chosen option's label; reject asks for notes. In an idea or triage workstream a third choice, `leave_open`, files the decision unresolved with the council's options and recommendation; it asks for optional notes and passes the user's text as `notes` unchanged, since that text may settle the decision after all. When the options do not fit the question tool, the matrix is shown as text and the choice asked in prose |
+| `plan_approval` | `revise` asks for notes |
+| `report_approval` | The drafted text from the `report` of the envelope in `context_refs` is shown whole: `title` and `body` for an issue, the target `issue` and `body` for a comment, the pull request or review fields otherwise. `revise` asks for notes. In an idea or triage workstream the choices are `approve` (send it), `revise` (the reporter rewords the draft), and `replan` (the planner reworks the proposal, then a new draft follows); `replan` asks for notes too |
+| `promotion` | Shows `lifecycle.report_url`, the issue filed or the comment posted. Two choices: `promote` (close this study and start a build workstream for the issue with the proposal as its task) and `close` |
 | `human_code_approval` | The paths and line ranges are shown; reject asks for notes |
-| `dirty_tree` | `checkpoint`: the Commander commits every change as `wip(user): partial implementation` with no Forge trailers; `stash`: it runs `git stash push --include-untracked`. When `git status --porcelain` in the workstream worktree prints nothing at answer time, it runs neither command and routes the answer; the router re-checks the tree on the same call. When the git command fails, it reports git's message and asks again without routing |
+| `dirty_tree` | `checkpoint`: the Commander commits every change as `wip(user): partial implementation` with no Forge trailers; `stash`: see *Stashing*. When `git status --porcelain` in the workstream worktree prints nothing at answer time, it runs neither command and routes the answer; the router re-checks the tree on the same call. When the git command fails, it reports git's message and asks again without routing. In an idea or triage workstream `stash` is the only choice, since a checkpoint would commit on the detached `HEAD` |
 | Any other | The router's options, as labels, verbatim |
+
+### Stashing
+
+The git stash stack is shared by every worktree of the repository, and other sessions may push to it at the same moment. In the workstream worktree the Commander runs `git stash push -u -m "forge:<workstream>"`, then `git stash list --format='%H %gs'` and takes the first (newest) entry whose subject ends in `forge:<workstream>`: only the session holding the workstream's lock stashes under that tag, so that entry is the one it made. It reports that entry's SHA and says `git stash apply <sha>` restores it. It never runs `git stash pop`, `apply`, or `drop`: the stash is the user's.
 
 ### Close
 
-To close, the Commander asks whether to remove the worktree. It leaves the worktree with `ExitWorktree` (keeping it on disk), then runs `resolve_state.py close --workstream <slug>`, adding `--remove-worktree` when the user said yes (and `--reason-file` when dropping). `WORKTREE_DIRTY` is reported with git's message; `/forge <workstream>` later moves back into the worktree, the router returns `done`, and the close runs again.
+To close, the Commander asks whether to remove the worktree. It leaves the worktree with `ExitWorktree` (keeping it on disk), then runs `resolve_state.py close --workstream <slug>`, adding `--remove-worktree` when the user said yes (and `--reason-file` when dropping). `WORKTREE_DIRTY` is reported with git's message; `/forge <workstream>` later moves back into the worktree, the router returns `done`, and the close runs again. A `close` without `promote` closes an idea or triage workstream the same way.
+
+### Promotion
+
+A `close` decision carrying `promote` turns the study into a build workstream. The Commander asks whether to remove the study's worktree, leaves it with `ExitWorktree`, and runs:
+
+```text
+resolve_state.py promote --workstream <slug> --worktree-root .claude/worktrees H [--remove-worktree]
+```
+
+| `promote` status | Commander does |
+|---|---|
+| `PROMOTED` | Says which build workstream started, moves the session into its `worktree_path` with `EnterWorktree`, and routes it with a `start` event; the caller already holds its lock and the study's lock is gone with its archive, so the session still holds one lock |
+| `WORKTREE_DIRTY` | Reports the uncommitted paths; nothing was created. `/forge <workstream>` later retries, since the router returns the same `close` |
+| `LOCKED` | Shows the holder of the build workstream an earlier `promote` created; the study stays open |
+| `PROMOTE_NOT_REQUESTED`, `NOT_HOLDER`, `STATE_INVALID` | Reports the status and its detail and stops |
+| Any `new` status (`DUPLICATE`, `GH_FAILED`, `STATE_EXISTS`, `BRANCH_EXISTS`, `FETCH_FAILED`, `BASE_NOT_FOUND`, ...) | Reports it as when starting; the study stays open and `/forge <workstream>` retries |
+| A close status with `workstream` (the build workstream was created, the study's close failed) | Reports git's message, releases the build workstream's lock so the session never holds two, and says `/forge <study>` finishes the promotion |
+
+Stops in these flows, such as `WORKTREE_MOVED` (a commit in the detached worktree) and `AGENT_ERROR`, are reported with their detail like any other stop.
 
 ### Memory
 
@@ -251,12 +296,22 @@ The Commander writes `hub` and `shared` memory entries at the points the forge-m
 | Mode switch result | The router returns `mode_set` and dispatches nothing | Continue as a no-event call | A switch made while a subagent runs would otherwise return that same dispatch, and the Commander would start it a second time. |
 | Brief's hub context line | Taken from the newest `hub` memory entry by the script | Written by the Commander each time | The brief stays fully mechanical, so it is the same in every session. |
 | Task description handoff | The Commander writes the description to a file and passes `new --task-file` | Keep only the derived slug; pass the text as `start` event notes | The slug loses every decision the user stated; event notes are gone after the first dispatch and on resume. |
+| Starting a study | `idea` and `triage` only as the first word | Detect an idea from the wording of free text | Free text has always meant a build task; a keyword is the one form that cannot start a study by accident. |
+| Triage issue URL | Only an issue URL of the current repository classifies as `triage` | Any GitHub issue URL, leaving the check to `gh` | A triage ends by commenting on the issue; one from another repository would post where this repository's study does not belong, and the classifier can refuse it before anything is created. |
+| `--mode` before `idea` or `triage` | Accepted and passed to `new` | `invalid`, since the study's flow has no pacing pauses | The router stores the mode and a promoted build workstream starts in it, so the user can choose the build's pacing when starting the study. |
+| `list` with flow and sent link | `forge_hub.py list` adds `flow` and `report_url` to `resolve_state.py list`'s entries | Add the fields to `resolve_state.py list` | Showing a list is the Commander's concern; the workstream-state `list` stays the record of locks and phases, and the change stays in one segment. |
+| Brief for a study | Five lines kept; flow on line 1, the sent link on line 3 | A sixth line for the link | Idea and triage workstreams have no scope patterns, so line 3 is free for the one progress fact they have, and every brief keeps the same shape. |
+| Identifying a stash | The newest entry tagged `forge:<workstream>` | `stash@{0}` after the push; a timestamped tag | Another session may push between the push and the read, so `stash@{0}` can be someone else's; the workstream's lock already makes the tag unique to this session. |
+| Promotion that creates but cannot close | Release the new build workstream's lock and leave the retry to `/forge <study>` | Keep both locks until the retry | The guard finds the active workstream by the session's single lock; the retry re-takes the build workstream's lock through `promoted_from`. |
 
 ## Open Questions & Future Decisions
 
 ### Unverified
 1. `CLAUDE_PID` and `CLAUDE_CODE_SESSION_ID` appear in the environment of Bash commands but are not documented; `${CLAUDE_SESSION_ID}` is. Whether a subagent's hook input carries the main session's `session_id` is not documented either. The first sandbox run checks both.
 2. `EnterWorktree` documents switching into an existing worktree under `.claude/worktrees/` by path; whether the tool accepts the switch when the instruction comes from a skill rather than the user is checked in the sandbox.
+
+### Undecided
+1. `/forge triage <issue>` followed by more words: whether it is `invalid`, as for `pr` and `adopt`, or whether the further words are the user's own words about the issue, written to a scratch file and passed as `new --triage <ref> --task-file`.
 
 ### Deferred
 1. Cross-repository `/forge list`.
@@ -268,3 +323,4 @@ The Commander writes `hub` and `shared` memory entries at the points the forge-m
 - Workstream state design (`docs/intent/workstream-state/`) — `wake`, `new`, `list`, `release`, `close` and their statuses.
 - Forge memory design (`docs/intent/forge-memory/`) — `hub` and `shared` partitions, when the Hub writes them.
 - Guard design (`docs/intent/guard/`) — envelope file write rule, kill switch.
+- Reporter design (`docs/intent/spokes/reporter/`) — the `report` a draft carries.
