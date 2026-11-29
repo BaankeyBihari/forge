@@ -21,11 +21,11 @@ Specs in the sections from *Identity* onward describe the Commander skill's proc
 - [x] **CMD-ARG-014**: When `classify` is given `drop`, then a word naming a workstream directory of the current repository's state directory, then at least one more word, `forge_hub.py` shall return kind `drop` with `workstream` set to that word and `reason` set to the remaining words joined by single spaces.
 - [x] **CMD-ARG-015**: When `classify` is given `--mode` as its first word, followed by one of `delivery`, `collab-plan`, `collab-qa`, `collab-dev`, `collab-code`, or `collab` and further words that do not start with `--mode` and by themselves classify as `issue`, `pr`, `adopt`, `idea`, `triage`, `unknown`, or `describe`, `forge_hub.py` shall return that classification of the further words, with `mode` set to the name and any `text` holding only the further words.
 - [x] **CMD-ARG-016**: If `classify` is given `--mode` as the first word and CMD-ARG-015 does not apply, then `forge_hub.py` shall return kind `invalid` with a `detail` giving the expected form, which names `idea` and `triage` among the forms that may follow the mode.
-- [ ] **CMD-ARG-018**: When `classify` is given `idea` as the first word followed by at least one word, `forge_hub.py` shall return kind `idea` with `text` set to the words after `idea` joined by single spaces.
-- [ ] **CMD-ARG-019**: If `classify` is given the single word `idea`, then `forge_hub.py` shall return kind `invalid` with a `detail` giving the expected form `/forge idea <text>`.
-- [ ] **CMD-ARG-020**: When `classify` is given `triage` as the first word followed by a word that is an issue reference of the current repository (CMD-ARG-022), `forge_hub.py` shall return kind `triage` with `ref` set to that word and, when further words follow it, `text` set to those further words joined by single spaces, whatever they look like.
-- [ ] **CMD-ARG-021**: When `classify` is given `triage` as the first word and CMD-ARG-020 does not apply, `forge_hub.py` shall return kind `triage` with no `ref` and, when words follow `triage`, `text` set to every word after `triage` joined by single spaces.
-- [ ] **CMD-ARG-022**: `forge_hub.py classify` shall treat a word as an issue reference of the current repository when it is `#<n>` or `<n>`, where `<n>` is a positive integer, or a GitHub issue URL of the form CMD-ARG-006 accepts whose `<owner>` and `<repo>`, each turned into a slug per WS-ID-003, equal the current repository's `<org>` and `<repo>`.
+- [x] **CMD-ARG-018**: When `classify` is given `idea` as the first word followed by at least one word, `forge_hub.py` shall return kind `idea` with `text` set to the words after `idea` joined by single spaces.
+- [x] **CMD-ARG-019**: If `classify` is given the single word `idea`, then `forge_hub.py` shall return kind `invalid` with a `detail` giving the expected form `/forge idea <text>`.
+- [x] **CMD-ARG-020**: When `classify` is given `triage` as the first word followed by a word that is an issue reference of the current repository (CMD-ARG-022), `forge_hub.py` shall return kind `triage` with `ref` set to that word and, when further words follow it, `text` set to those further words joined by single spaces, whatever they look like.
+- [x] **CMD-ARG-021**: When `classify` is given `triage` as the first word and CMD-ARG-020 does not apply, `forge_hub.py` shall return kind `triage` with no `ref` and, when words follow `triage`, `text` set to every word after `triage` joined by single spaces.
+- [x] **CMD-ARG-022**: `forge_hub.py classify` shall treat a word as an issue reference of the current repository when it is `#<n>` or `<n>`, where `<n>` is a positive integer, or a GitHub issue URL of the form CMD-ARG-006 accepts whose `<owner>` and `<repo>`, each turned into a slug per WS-ID-003, equal the current repository's `<org>` and `<repo>`.
 - [x] **CMD-ARG-003**: When `classify` is given `pr` followed by one word, or a single GitHub pull request URL (`https://github.com/<owner>/<repo>/pull/<n>`), `forge_hub.py` shall return kind `pr` with `ref` set to that word or URL.
 - [x] **CMD-ARG-004**: When `classify` is given `adopt` followed by one word, `forge_hub.py` shall return kind `adopt` with `branch` set to that word.
 - [x] **CMD-ARG-005**: If `classify` is given `pr` or `adopt` as the first word followed by other than exactly one word, then `forge_hub.py` shall return kind `invalid` with a `detail` giving the expected form.
@@ -37,9 +37,9 @@ Specs in the sections from *Identity* onward describe the Commander skill's proc
 
 ## Workstream list
 
-- [ ] **CMD-LIST-001**: When `list` runs, `forge_hub.py` shall return the report of the workstream-state `list` (WS-LIST-001) with two fields added to each entry whose `status` is `OK`: `flow`, set to that workstream's `identity.flow`, and `report_url`, set to its `lifecycle.report_url`, or `null` when `lifecycle.report_url` is absent.
-- [ ] **CMD-LIST-002**: `forge_hub.py list` shall return every entry whose `status` is not `OK`, every field of the workstream-state `list` report, and the order of its entries unchanged.
-- [ ] **CMD-LIST-003**: `forge_hub.py list` shall change no file.
+- [x] **CMD-LIST-001**: When `list` runs, `forge_hub.py` shall return the report of the workstream-state `list` (WS-LIST-001) with two fields added to each entry whose `status` is `OK`: `flow`, set to that workstream's `identity.flow`, and `report_url`, set to its `lifecycle.report_url`, or `null` when `lifecycle.report_url` is absent.
+- [x] **CMD-LIST-002**: `forge_hub.py list` shall return every entry whose `status` is not `OK`, every field of the workstream-state `list` report, and the order of its entries unchanged.
+- [x] **CMD-LIST-003**: `forge_hub.py list` shall change no file.
 
 ## Resume brief
 

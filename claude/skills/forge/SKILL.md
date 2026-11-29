@@ -1,7 +1,7 @@
 ---
 name: forge
 description: Forge Commander (Hub). Start, list, resume, and drive Forge workstreams that take a GitHub issue, a pull request, an existing branch, or a described task through planning, tests, code, review, and publishing with Forge subagents. Use when the user runs /forge.
-argument-hint: "[list | <issue> | pr <ref> | adopt <branch> | <workstream> | <task description> | --mode <mode> <...> | mode <mode> | stop | resume | drop <workstream> <reason>]"
+argument-hint: "[list | <issue> | pr <ref> | adopt <branch> | idea <text> | triage [<issue>] [<notes>] | <workstream> | <task description> | --mode <mode> <...> | mode <mode> | stop | resume | drop <workstream> <reason>]"
 ---
 
 # Forge Commander
@@ -35,11 +35,13 @@ Run `python3 $S/forge_hub.py classify <each word of the argument, quoted>`, then
 | `issue` | Start (section 2) with `--issue <ref>` |
 | `pr` | Start with `--pr <ref>` |
 | `adopt` | Start with `--branch <branch>` |
+| `idea` | Start with `--idea --name <slug> --task-file FILE`, the file holding `text` (section 2) |
+| `triage` | Start with `--triage <ref>`, the `text` (when present) passed as `--task-file` (section 2). With no `ref`, ask the user for an issue |
 | `describe` | Start with `--name <slug>` (section 2) |
 | `unknown` | Ask with `AskUserQuestion`: start a new workstream named `<workstream>`, or show the list |
 | `invalid` | Show `detail`. Do nothing else |
 
-A start kind (`issue`, `pr`, `adopt`, `describe`, `unknown`) may also carry `mode`: the user typed `/forge --mode <mode> ...`.
+A start kind (`issue`, `pr`, `adopt`, `idea`, `triage`, `describe`, `unknown`) may also carry `mode`: the user typed `/forge --mode <mode> ...`.
 
 <!-- @spec CMD-START-001, CMD-START-002, CMD-START-003, CMD-START-004, CMD-START-005, CMD-START-006, CMD-START-007 -->
 ## 2. Start a workstream
@@ -74,7 +76,7 @@ Run `python3 $S/forge_hub.py brief H [--workstream SLUG]`. It wakes the workstre
 | `NO_STATE` | Say no workstream matches, show the list, and mention `/forge adopt <branch>` for an existing branch |
 | `IDENTITY_MISMATCH`, `STATE_INVALID`, `DRIFT_UNKNOWN` | Report the status and `detail`. Stop |
 
-**List.** Run `python3 $S/resolve_state.py list`. Show each workstream's name, phase, last status, last update, lock holder and whether it is alive, and branch, most recent first. Ask which to resume; resume it with `/forge <workstream>`.
+**List.** Run `python3 $S/forge_hub.py list`. Show each workstream's name, flow, sent link (`report_url`, when set), phase, last status, last update, lock holder and whether it is alive, and branch, most recent first. Ask which to resume; resume it with `/forge <workstream>`.
 
 <!-- @spec CMD-RESUME-003, CMD-RESUME-004 -->
 **Continue.** When the user continues, route once, by the first case that applies, then enter the loop:

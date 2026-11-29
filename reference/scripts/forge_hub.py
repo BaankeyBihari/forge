@@ -9,9 +9,9 @@ Specs: docs/intent/commander/commander-specs.md.
     forge_hub.py envelope --state PATH [--discard]
     forge_hub.py answer   --state PATH --decision DECISION [--option OPTION] [--notes-file FILE]
     forge_hub.py mode     --state PATH --mode MODE
-    forge_hub.py stop | resume
+    forge_hub.py list | stop | resume
 
-Every status prints one JSON object and exits 0. Usage errors exit 2; classify or
+Every status prints one JSON object and exits 0. Usage errors exit 2; classify, list, or
 brief outside a git repository exits 1; each with a message on stderr.
 """
 
@@ -41,12 +41,21 @@ def stamp():
 
 
 MODES = resolve_state.MODES
-START_KINDS = {"issue", "pr", "adopt", "unknown", "describe"}
+START_KINDS = {"issue", "pr", "adopt", "idea", "triage", "unknown", "describe"}
 
 
 # @spec CMD-ARG-001, CMD-ARG-002, CMD-ARG-003, CMD-ARG-004, CMD-ARG-005, CMD-ARG-006, CMD-ARG-007
 # @spec CMD-ARG-008, CMD-ARG-009, CMD-ARG-010, CMD-ARG-011, CMD-ARG-012, CMD-ARG-013, CMD-ARG-014
-# @spec CMD-ARG-015, CMD-ARG-016, CMD-ARG-017
+# @spec CMD-ARG-015, CMD-ARG-016, CMD-ARG-017, CMD-ARG-018, CMD-ARG-019, CMD-ARG-020, CMD-ARG-021, CMD-ARG-022
+def is_issue_ref(checkout, word):
+    if not ISSUE.match(word):
+        return False
+    if word.startswith("https://"):
+        owner, repo = word.split("/")[3:5]
+        return (resolve_state.slug(owner), resolve_state.slug(repo)) == (checkout.org, checkout.repo)
+    return True
+
+
 def classify(cwd, words):
     checkout = resolve_state.Checkout(cwd)
     if not words:
@@ -67,12 +76,20 @@ def classify(cwd, words):
             rest = classify(cwd, words[2:])
             if rest["kind"] in START_KINDS:
                 return {**rest, "mode": words[1]}
-        return {"kind": "invalid", "detail": "expected /forge --mode <mode> <issue, pr, adopt, or description>, "
+        return {"kind": "invalid", "detail": "expected /forge --mode <mode> <issue, pr, adopt, idea, triage, or description>, "
                 "with <mode> one of " + ", ".join(MODES)}
     if len(words) == 2 and words[0] == "mode":
         return {"kind": "invalid", "detail": "expected /forge mode <mode>, with <mode> one of " + ", ".join(MODES)}
     if words[0] in ("stop", "resume"):
         return {"kind": "invalid", "detail": f"expected /forge {words[0]} with nothing after it"}
+    if words[0] == "idea":
+        if len(words) == 1:
+            return {"kind": "invalid", "detail": "expected /forge idea <text>"}
+        return {"kind": "idea", "text": " ".join(words[1:])}
+    if words[0] == "triage":
+        if len(words) > 1 and is_issue_ref(checkout, words[1]):
+            return {"kind": "triage", "ref": words[1], **({"text": " ".join(words[2:])} if len(words) > 2 else {})}
+        return {"kind": "triage", **({"text": " ".join(words[1:])} if len(words) > 1 else {})}
     if (len(words) == 2 and words[0] == "pr") or (len(words) == 1 and PR_URL.match(words[0])):
         return {"kind": "pr", "ref": words[-1]}
     if len(words) == 2 and words[0] == "adopt":
@@ -124,11 +141,14 @@ def brief(cwd, workstream, pid, session):
     scope, blockers = state.get("scope_manifest") or {}, state.get("blockers") or []
 
     line1 = (f"Workstream: {ident['org']}/{ident['repo']}/{ident['workstream']} "
-             f"({config.get('repo_mode')}, mode {config.get('mode', 'collab')})")
+             f"({ident.get('flow')}, {config.get('repo_mode')}, mode {config.get('mode', 'collab')})")
     last = f"{lc['last_agent']} → {lc.get('last_status')}" if lc.get("last_agent") else "nothing run yet"
     line2 = f"Phase: {lc['current_phase']} ({last})"
     assigned = scope.get("assigned") or []
-    if assigned:
+    if ident.get("flow") in ("idea", "triage"):
+        url = lc.get("report_url")
+        line3 = f"Progress: sent {url}" if isinstance(url, str) and url else "Progress: nothing sent yet"
+    elif assigned:
         remaining = ", ".join(scope.get("remaining") or []) or "none"
         line3 = (f"Progress: {len(scope.get('completed') or [])} of {len(assigned)} scope patterns complete; "
                  f"remaining: {remaining}")
@@ -157,6 +177,22 @@ def brief(cwd, workstream, pid, session):
         else:
             line5 = f"Next step: {decision['summary']}"
     return {"status": "OK", "lines": [line1, line2, line3, line4, line5], "pending_envelope": pending}
+
+
+# ---------------------------------------------------------------------- list
+
+
+# @spec CMD-LIST-001, CMD-LIST-002, CMD-LIST-003
+def list_report(cwd):
+    checkout = resolve_state.Checkout(cwd)
+    entries = resolve_state.list_workstreams(checkout)
+    for e in entries:
+        if e["status"] != "OK":
+            continue
+        state, _ = resolve_state.load_state(checkout.repo_dir() / e["workstream"] / "state.json")
+        e["flow"] = state["identity"].get("flow")
+        e["report_url"] = state["lifecycle"].get("report_url")
+    return {"status": "OK", "workstreams": entries}
 
 
 # ------------------------------------------------------------------ envelope
@@ -283,6 +319,7 @@ def main(argv=None):
     p = sub.add_parser("mode")
     p.add_argument("--state", required=True)
     p.add_argument("--mode", required=True)
+    sub.add_parser("list")
     sub.add_parser("stop")
     sub.add_parser("resume")
     argv = sys.argv[1:] if argv is None else list(argv)
@@ -296,6 +333,8 @@ def main(argv=None):
             result = classify(cwd, args.words)
         elif args.command == "mode":
             result = mode_event(args.state, args.mode)
+        elif args.command == "list":
+            result = list_report(cwd)
         elif args.command == "stop":
             result = stop(cwd)
         elif args.command == "resume":
