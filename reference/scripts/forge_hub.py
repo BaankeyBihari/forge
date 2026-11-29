@@ -130,7 +130,7 @@ def hub_context(state_path):
 
 
 # @spec CMD-BRIEF-001, CMD-BRIEF-002, CMD-BRIEF-003, CMD-BRIEF-004, CMD-BRIEF-005, CMD-BRIEF-006
-# @spec CMD-BRIEF-007, CMD-BRIEF-008, CMD-BRIEF-009, CMD-BRIEF-010, CMD-BRIEF-011
+# @spec CMD-BRIEF-007, CMD-BRIEF-008, CMD-BRIEF-009, CMD-BRIEF-010, CMD-BRIEF-011, CMD-BRIEF-012
 def brief(cwd, workstream, pid, session):
     report = resolve_state.wake(cwd, workstream, pid, session)
     if report["status"] != "OK":
