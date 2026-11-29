@@ -42,6 +42,7 @@ GH_NEVER = {("issue", a) for a in ("edit", "close", "reopen", "delete", "transfe
     {("label", a) for a in ("create", "edit", "delete", "clone")}
 GH_NEW = {"issue", "pr", "repo"}
 FINGERPRINT_TTL = 24 * 3600
+# @spec GUARD-TRK-004, GUARD-TRK-005, GUARD-TRK-006
 TRACKER_INDEX = "trackers.json"
 
 
