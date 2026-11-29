@@ -6,9 +6,9 @@ Specs in the sections from *Identity* onward describe the Commander skill's proc
 
 ## forge_hub.py invocation
 
-- [ ] **CMD-CLI-001**: `forge_hub.py` shall provide the subcommands `classify`, `brief`, `list`, `envelope`, `answer`, `mode`, `stop`, and `resume`, print exactly one JSON object to stdout, and exit `0` for every status.
+- [x] **CMD-CLI-001**: `forge_hub.py` shall provide the subcommands `classify`, `brief`, `list`, `envelope`, `answer`, `mode`, `stop`, and `resume`, print exactly one JSON object to stdout, and exit `0` for every status.
 - [x] **CMD-CLI-002**: If `forge_hub.py` is called with an unknown subcommand or missing or invalid arguments, then it shall exit `2` with a message on stderr.
-- [ ] **CMD-CLI-003**: If `forge_hub.py classify`, `brief`, or `list` runs in a directory that is not inside a git repository, then it shall exit `1` with a message on stderr.
+- [x] **CMD-CLI-003**: If `forge_hub.py classify`, `brief`, or `list` runs in a directory that is not inside a git repository, then it shall exit `1` with a message on stderr.
 
 ## Arguments
 
@@ -19,8 +19,8 @@ Specs in the sections from *Identity* onward describe the Commander skill's proc
 - [x] **CMD-ARG-013**: When `classify` is given exactly `mode` followed by one of `delivery`, `collab-plan`, `collab-qa`, `collab-dev`, `collab-code`, or `collab`, `forge_hub.py` shall return kind `mode` with `mode` set to that name.
 - [x] **CMD-ARG-017**: If `classify` is given `mode` followed by exactly one word that is not a mode name, or `stop` or `resume` followed by any words, then `forge_hub.py` shall return kind `invalid` with a `detail` giving the expected form and, for `mode`, the six mode names.
 - [x] **CMD-ARG-014**: When `classify` is given `drop`, then a word naming a workstream directory of the current repository's state directory, then at least one more word, `forge_hub.py` shall return kind `drop` with `workstream` set to that word and `reason` set to the remaining words joined by single spaces.
-- [ ] **CMD-ARG-015**: When `classify` is given `--mode` as its first word, followed by one of `delivery`, `collab-plan`, `collab-qa`, `collab-dev`, `collab-code`, or `collab` and further words that do not start with `--mode` and by themselves classify as `issue`, `pr`, `adopt`, `idea`, `triage`, `unknown`, or `describe`, `forge_hub.py` shall return that classification of the further words, with `mode` set to the name and any `text` holding only the further words.
-- [ ] **CMD-ARG-016**: If `classify` is given `--mode` as the first word and CMD-ARG-015 does not apply, then `forge_hub.py` shall return kind `invalid` with a `detail` giving the expected form, which names `idea` and `triage` among the forms that may follow the mode.
+- [x] **CMD-ARG-015**: When `classify` is given `--mode` as its first word, followed by one of `delivery`, `collab-plan`, `collab-qa`, `collab-dev`, `collab-code`, or `collab` and further words that do not start with `--mode` and by themselves classify as `issue`, `pr`, `adopt`, `idea`, `triage`, `unknown`, or `describe`, `forge_hub.py` shall return that classification of the further words, with `mode` set to the name and any `text` holding only the further words.
+- [x] **CMD-ARG-016**: If `classify` is given `--mode` as the first word and CMD-ARG-015 does not apply, then `forge_hub.py` shall return kind `invalid` with a `detail` giving the expected form, which names `idea` and `triage` among the forms that may follow the mode.
 - [ ] **CMD-ARG-018**: When `classify` is given `idea` as the first word followed by at least one word, `forge_hub.py` shall return kind `idea` with `text` set to the words after `idea` joined by single spaces.
 - [ ] **CMD-ARG-019**: If `classify` is given the single word `idea`, then `forge_hub.py` shall return kind `invalid` with a `detail` giving the expected form `/forge idea <text>`.
 - [ ] **CMD-ARG-020**: When `classify` is given `triage` as the first word followed by a word that is an issue reference of the current repository (CMD-ARG-022), `forge_hub.py` shall return kind `triage` with `ref` set to that word and, when further words follow it, `text` set to those further words joined by single spaces, whatever they look like.
@@ -33,7 +33,7 @@ Specs in the sections from *Identity* onward describe the Commander skill's proc
 - [x] **CMD-ARG-007**: When `classify` is given a single word that is a valid workstream slug and names a workstream directory of the current repository's state directory, `forge_hub.py` shall return kind `resume` with `workstream` set to that word.
 - [x] **CMD-ARG-008**: When `classify` is given a single word that is a valid workstream slug but names no workstream of the current repository, `forge_hub.py` shall return kind `unknown` with `workstream` set to that word.
 - [x] **CMD-ARG-009**: When no other rule matches, `forge_hub.py classify` shall return kind `describe` with `text` set to the words joined by single spaces.
-- [ ] **CMD-ARG-010**: `forge_hub.py classify` shall apply CMD-ARG-001, CMD-ARG-002, CMD-ARG-011 through CMD-ARG-017, CMD-ARG-018 through CMD-ARG-021, and then CMD-ARG-003 through CMD-ARG-009, in that order, and return the first kind that matches.
+- [x] **CMD-ARG-010**: `forge_hub.py classify` shall apply CMD-ARG-001, CMD-ARG-002, CMD-ARG-011 through CMD-ARG-017, CMD-ARG-018 through CMD-ARG-021, and then CMD-ARG-003 through CMD-ARG-009, in that order, and return the first kind that matches.
 
 ## Workstream list
 
@@ -45,7 +45,7 @@ Specs in the sections from *Identity* onward describe the Commander skill's proc
 
 - [x] **CMD-BRIEF-001**: When `brief` runs, `forge_hub.py` shall run the workstream-state wake with the given `--workstream`, `--holder-pid`, and `--holder-session`, and when the wake status is not `OK`, return the wake report unchanged.
 - [x] **CMD-BRIEF-002**: When the wake status is `OK`, `forge_hub.py brief` shall return `status` `OK`, `lines` holding exactly five strings, and `pending_envelope`.
-- [ ] **CMD-BRIEF-003**: `forge_hub.py brief` shall make line 1 `Workstream: <org>/<repo>/<workstream> (<flow>, <repo_mode>, mode <mode>)` from `identity`, `identity.flow`, and `config`, using `collab` when `config` has no `mode`.
+- [x] **CMD-BRIEF-003**: `forge_hub.py brief` shall make line 1 `Workstream: <org>/<repo>/<workstream> (<flow>, <repo_mode>, mode <mode>)` from `identity`, `identity.flow`, and `config`, using `collab` when `config` has no `mode`.
 - [x] **CMD-BRIEF-004**: `forge_hub.py brief` shall make line 2 `Phase: <current_phase> (<last_agent> → <last_status>)`, or `Phase: <current_phase> (nothing run yet)` while `lifecycle.last_agent` is `null`.
 - [x] **CMD-BRIEF-005**: While `identity.flow` is neither `idea` nor `triage`, `forge_hub.py brief` shall make line 3 `Progress: <completed count> of <assigned count> scope patterns complete; remaining: <remaining patterns joined by ", ", or none>`, or `Progress: no plan yet` while `scope_manifest.assigned` is empty, followed by `; open blockers: <n>` when `blockers` is not empty.
 - [ ] **CMD-BRIEF-012**: While `identity.flow` is `idea` or `triage`, `forge_hub.py brief` shall make line 3 `Progress: sent <lifecycle.report_url>` when `lifecycle.report_url` is a non-empty string, or `Progress: nothing sent yet` otherwise, followed by `; open blockers: <n>` when `blockers` is not empty.

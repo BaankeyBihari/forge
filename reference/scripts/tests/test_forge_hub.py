@@ -63,7 +63,7 @@ def test_usage_errors(workstream, args):
 # @spec CMD-CLI-001
 def test_every_subcommand_prints_one_object(workstream):
     sp = str(workstream["state_path"])
-    for args in [["classify", "list"], ["brief", "--workstream", "feat-demo", *holder_args()],
+    for args in [["classify", "list"], ["list"], ["brief", "--workstream", "feat-demo", *holder_args()],
                  ["envelope", "--state", sp], ["answer", "--state", sp, "--decision", "approve"],
                  ["mode", "--state", sp, "--mode", "delivery"], ["stop"], ["resume"]]:
         res = hub(*args, cwd=workstream["worktree"])
@@ -72,7 +72,7 @@ def test_every_subcommand_prints_one_object(workstream):
 
 
 # @spec CMD-CLI-003
-@pytest.mark.parametrize("args", [["classify", "list"], ["brief", *holder_args()]])
+@pytest.mark.parametrize("args", [["classify", "list"], ["brief", *holder_args()], ["list"]])
 def test_outside_git_exits_1(tmp_path, forge_home, args):
     outside = tmp_path / "plain"
     outside.mkdir()
@@ -250,11 +250,67 @@ def test_mode_flag_counts_only_first(workstream):
     ["--mode", "delivery", "list"], ["--mode", "delivery", "stop"], ["--mode", "delivery", "resume"],
     ["--mode", "delivery", "feat-demo"], ["--mode", "delivery", "pr"], ["--mode", "delivery", "mode", "collab"],
     ["--mode", "delivery", "drop", "feat-demo", "old"],
-    ["--mode", "delivery", "--mode", "collab", "42"], ["--mode", "delivery", "--mode", "collab", "add", "x"],
+    ["--mode", "delivery", "idea"], ["--mode", "delivery", "--mode", "collab", "42"], ["--mode", "delivery", "--mode", "collab", "add", "x"],
 ])
 def test_mode_flag_invalid(workstream, words):
     out = classify(workstream, *words)
     assert out["kind"] == "invalid" and out["detail"]
+
+
+# @spec CMD-ARG-018
+def test_idea(workstream):
+    assert classify(workstream, "idea", "add", "dark", "mode") == {"kind": "idea", "text": "add dark mode"}
+
+
+# @spec CMD-ARG-019
+def test_idea_alone_is_invalid(workstream):
+    out = classify(workstream, "idea")
+    assert out["kind"] == "invalid" and "/forge idea <text>" in out["detail"]
+
+
+# @spec CMD-ARG-020, CMD-ARG-022
+@pytest.mark.parametrize("ref", ["42", "#42", "https://github.com/local/project/issues/42",
+                                 "https://github.com/Local/Project/issues/42/"])
+def test_triage_with_ref(workstream, ref):
+    assert classify(workstream, "triage", ref) == {"kind": "triage", "ref": ref}
+    assert classify(workstream, "triage", ref, "look", "at", "--mode", "42") == \
+        {"kind": "triage", "ref": ref, "text": "look at --mode 42"}
+
+
+# @spec CMD-ARG-021, CMD-ARG-022
+@pytest.mark.parametrize("word", ["https://github.com/acme/widgets/issues/42", "0", "#0", "feat-demo", "pr"])
+def test_triage_without_ref(workstream, word):
+    assert classify(workstream, "triage", word) == {"kind": "triage", "text": word}
+    assert classify(workstream, "triage", word, "more") == {"kind": "triage", "text": f"{word} more"}
+
+
+# @spec CMD-ARG-021
+def test_triage_alone(workstream):
+    assert classify(workstream, "triage") == {"kind": "triage"}
+
+
+# @spec CMD-ARG-010, CMD-ARG-018, CMD-ARG-020
+def test_idea_and_triage_precede_later_rules(workstream):
+    for name in ["idea", "triage"]:
+        (workstream["state_path"].parent.parent / name).mkdir()
+    assert classify(workstream, "idea")["kind"] == "invalid"
+    assert classify(workstream, "triage")["kind"] == "triage"
+
+
+# @spec CMD-ARG-015
+@pytest.mark.parametrize("words, expected", [
+    (["--mode", "delivery", "idea", "add", "x"], {"kind": "idea", "text": "add x"}),
+    (["--mode", "collab-qa", "triage", "42", "notes"], {"kind": "triage", "ref": "42", "text": "notes"}),
+    (["--mode", "collab", "triage"], {"kind": "triage"}),
+])
+def test_mode_flag_with_idea_and_triage(workstream, words, expected):
+    assert classify(workstream, *words) == {**expected, "mode": words[1]}
+
+
+# @spec CMD-ARG-016
+def test_mode_flag_invalid_names_idea_and_triage(workstream):
+    detail = classify(workstream, "--mode")["detail"]
+    assert "idea" in detail and "triage" in detail
 
 
 # ---------------------------------------------------------------- resume brief
@@ -310,7 +366,7 @@ def test_fresh_workstream_brief(workstream):
     out = brief(workstream)
     assert out["status"] == "OK" and out["pending_envelope"] is False
     assert out["lines"] == [
-        "Workstream: local/project/feat-demo (NAIVE, mode collab)",
+        "Workstream: local/project/feat-demo (build, NAIVE, mode collab)",
         "Phase: INIT (nothing run yet)",
         "Progress: no plan yet",
         "Hub context: none recorded",
@@ -326,7 +382,7 @@ def test_brief_without_workstream_uses_current_branch(workstream):
 # @spec CMD-BRIEF-003
 def test_brief_shows_mode(workstream):
     patch_state(workstream, config={"mode": "collab-qa", "repo_mode": "LID"})
-    assert brief(workstream)["lines"][0] == "Workstream: local/project/feat-demo (LID, mode collab-qa)"
+    assert brief(workstream)["lines"][0] == "Workstream: local/project/feat-demo (build, LID, mode collab-qa)"
 
 
 # @spec CMD-BRIEF-003
@@ -334,7 +390,7 @@ def test_brief_without_mode_shows_collab(workstream):
     state = read_state(workstream["state_path"])
     state["config"] = {"repo_mode": "NAIVE", "retention": "archive"}
     write_state(workstream["state_path"], state)
-    assert brief(workstream)["lines"][0] == "Workstream: local/project/feat-demo (NAIVE, mode collab)"
+    assert brief(workstream)["lines"][0] == "Workstream: local/project/feat-demo (build, NAIVE, mode collab)"
 
 
 # @spec CMD-BRIEF-004
@@ -360,6 +416,30 @@ def test_progress_nothing_remaining_with_blockers(workstream):
                 lifecycle={"current_phase": "COUNCIL"})
     assert brief(workstream)["lines"][2] == \
         "Progress: 1 of 1 scope patterns complete; remaining: none; open blockers: 1"
+
+
+# @spec CMD-BRIEF-003
+def test_brief_shows_flow(workstream):
+    patch_state(workstream, identity={"flow": "triage"})
+    assert brief(workstream)["lines"][0] == "Workstream: local/project/feat-demo (triage, NAIVE, mode collab)"
+
+
+# @spec CMD-BRIEF-012
+@pytest.mark.parametrize("flow", ["idea", "triage"])
+def test_brief_study_progress(workstream, flow):
+    patch_state(workstream, identity={"flow": flow},
+                scope_manifest={"assigned": ["a/**"], "completed": [], "remaining": ["a/**"]})
+    assert brief(workstream)["lines"][2] == "Progress: nothing sent yet"
+    patch_state(workstream, lifecycle={"report_url": "https://github.com/local/project/issues/9"},
+                blockers=[{"id": "b1", "kind": "X", "agent": "a", "phase": "p", "details": "d"}])
+    assert brief(workstream)["lines"][2] == \
+        "Progress: sent https://github.com/local/project/issues/9; open blockers: 1"
+
+
+# @spec CMD-BRIEF-012
+def test_brief_study_empty_report_url(workstream):
+    patch_state(workstream, identity={"flow": "idea"}, lifecycle={"report_url": ""})
+    assert brief(workstream)["lines"][2] == "Progress: nothing sent yet"
 
 
 # @spec CMD-BRIEF-006
@@ -430,6 +510,57 @@ def test_brief_does_not_change_state(workstream):
     before = workstream["state_path"].read_bytes()
     brief(workstream)
     assert workstream["state_path"].read_bytes() == before
+
+
+# ---------------------------------------------------------------------- list
+
+
+def add_workstream(ws, name, flow, report_url=None, invalid=False):
+    d = ws["state_path"].parent.parent / name
+    d.mkdir()
+    if invalid:
+        (d / "state.json").write_text("{not json")
+        return
+    state = read_state(ws["state_path"])
+    state["identity"]["workstream"] = name
+    state["identity"]["flow"] = flow
+    if report_url is not None:
+        state["lifecycle"]["report_url"] = report_url
+    write_state(d / "state.json", state)
+
+
+def snapshot(ws):
+    return {str(p): p.read_bytes() for p in ws["state_path"].parent.parent.rglob("*") if p.is_file()}
+
+
+# @spec CMD-LIST-001, CMD-LIST-002
+def test_list_adds_flow_and_report_url(workstream):
+    add_workstream(workstream, "idea-x", "idea", "https://github.com/local/project/issues/3")
+    add_workstream(workstream, "idea-y", "idea")
+    add_workstream(workstream, "broken", None, invalid=True)
+    out = ok(hub("list", cwd=workstream["repo"]))
+    base = ok(run_script("resolve_state.py", "list", cwd=workstream["repo"]))
+    assert [e["workstream"] for e in out["workstreams"]] == [e["workstream"] for e in base["workstreams"]]
+    by = {e["workstream"]: e for e in out["workstreams"]}
+    base_by = {e["workstream"]: e for e in base["workstreams"]}
+    assert by["idea-x"]["flow"] == "idea"
+    assert by["idea-x"]["report_url"] == "https://github.com/local/project/issues/3"
+    assert by["idea-y"]["report_url"] is None
+    assert by["feat-demo"]["flow"] == "build" and by["feat-demo"]["report_url"] is None
+    assert by["broken"]["status"] == "STATE_INVALID"
+    for name, e in by.items():
+        if e["status"] == "OK":
+            assert {k: v for k, v in e.items() if k not in ("flow", "report_url")} == base_by[name]
+        else:
+            assert e == base_by[name]
+
+
+# @spec CMD-LIST-003
+def test_list_changes_no_file(workstream):
+    add_workstream(workstream, "idea-x", "idea")
+    before = snapshot(workstream)
+    ok(hub("list", cwd=workstream["repo"]))
+    assert snapshot(workstream) == before
 
 
 # ------------------------------------------------------------- envelope pickup
