@@ -274,7 +274,7 @@ To close, the Commander asks whether to remove the worktree. It leaves the workt
 A `close` decision carrying `promote` turns the study into a build workstream. The Commander asks whether to remove the study's worktree, leaves it with `ExitWorktree`, and runs:
 
 ```text
-resolve_state.py promote --workstream <slug> --worktree-root .claude/worktrees H [--remove-worktree]
+resolve_state.py promote --workstream <slug> --worktree-root .claude/worktrees --holder-pid PID --holder-session ID [--remove-worktree]
 ```
 
 | `promote` status | Commander does |

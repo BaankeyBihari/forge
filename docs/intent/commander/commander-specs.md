@@ -6,9 +6,9 @@ Specs in the sections from *Identity* onward describe the Commander skill's proc
 
 ## forge_hub.py invocation
 
-- [x] **CMD-CLI-001**: `forge_hub.py` shall provide the subcommands `classify`, `brief`, `envelope`, `answer`, `mode`, `stop`, and `resume`, print exactly one JSON object to stdout, and exit `0` for every status.
+- [ ] **CMD-CLI-001**: `forge_hub.py` shall provide the subcommands `classify`, `brief`, `list`, `envelope`, `answer`, `mode`, `stop`, and `resume`, print exactly one JSON object to stdout, and exit `0` for every status.
 - [x] **CMD-CLI-002**: If `forge_hub.py` is called with an unknown subcommand or missing or invalid arguments, then it shall exit `2` with a message on stderr.
-- [x] **CMD-CLI-003**: If `forge_hub.py classify` or `brief` runs in a directory that is not inside a git repository, then it shall exit `1` with a message on stderr.
+- [ ] **CMD-CLI-003**: If `forge_hub.py classify`, `brief`, or `list` runs in a directory that is not inside a git repository, then it shall exit `1` with a message on stderr.
 
 ## Arguments
 
@@ -19,24 +19,35 @@ Specs in the sections from *Identity* onward describe the Commander skill's proc
 - [x] **CMD-ARG-013**: When `classify` is given exactly `mode` followed by one of `delivery`, `collab-plan`, `collab-qa`, `collab-dev`, `collab-code`, or `collab`, `forge_hub.py` shall return kind `mode` with `mode` set to that name.
 - [x] **CMD-ARG-017**: If `classify` is given `mode` followed by exactly one word that is not a mode name, or `stop` or `resume` followed by any words, then `forge_hub.py` shall return kind `invalid` with a `detail` giving the expected form and, for `mode`, the six mode names.
 - [x] **CMD-ARG-014**: When `classify` is given `drop`, then a word naming a workstream directory of the current repository's state directory, then at least one more word, `forge_hub.py` shall return kind `drop` with `workstream` set to that word and `reason` set to the remaining words joined by single spaces.
-- [x] **CMD-ARG-015**: When `classify` is given `--mode` as its first word, followed by one of `delivery`, `collab-plan`, `collab-qa`, `collab-dev`, `collab-code`, or `collab` and further words that do not start with `--mode` and by themselves classify as `issue`, `pr`, `adopt`, `unknown`, or `describe`, `forge_hub.py` shall return that classification of the further words, with `mode` set to the name and any `text` holding only the further words.
-- [x] **CMD-ARG-016**: If `classify` is given `--mode` as the first word and CMD-ARG-015 does not apply, then `forge_hub.py` shall return kind `invalid` with a `detail` giving the expected form.
-- [x] **CMD-ARG-003**: When `classify` is given `pr` followed by one word, or a single GitHub pull request URL (`https://github.com/<owner>/<repo>/pull/<n>`), `forge_hub.py` shall return kind `pr` with `ref` set to that word or URL.
+- [ ] **CMD-ARG-015**: When `classify` is given `--mode` as its first word, followed by one of `delivery`, `collab-plan`, `collab-qa`, `collab-dev`, `collab-code`, or `collab` and further words that do not start with `--mode` and by themselves classify as `issue`, `pr`, `adopt`, `idea`, `triage`, `unknown`, or `describe`, `forge_hub.py` shall return that classification of the further words, with `mode` set to the name and any `text` holding only the further words.
+- [ ] **CMD-ARG-016**: If `classify` is given `--mode` as the first word and CMD-ARG-015 does not apply, then `forge_hub.py` shall return kind `invalid` with a `detail` giving the expected form, which names `idea` and `triage` among the forms that may follow the mode.
+- [ ] **CMD-ARG-018**: When `classify` is given `idea` as the first word followed by at least one word, `forge_hub.py` shall return kind `idea` with `text` set to the words after `idea` joined by single spaces.
+- [ ] **CMD-ARG-019**: If `classify` is given the single word `idea`, then `forge_hub.py` shall return kind `invalid` with a `detail` giving the expected form `/forge idea <text>`.
+- [ ] **CMD-ARG-020**: When `classify` is given `triage` as the first word followed by a word that is an issue reference of the current repository (CMD-ARG-022), `forge_hub.py` shall return kind `triage` with `ref` set to that word and, when further words follow it, `text` set to those further words joined by single spaces, whatever they look like.
+- [ ] **CMD-ARG-021**: When `classify` is given `triage` as the first word and CMD-ARG-020 does not apply, `forge_hub.py` shall return kind `triage` with no `ref` and, when words follow `triage`, `text` set to every word after `triage` joined by single spaces.
+- [ ] **CMD-ARG-022**: `forge_hub.py classify` shall treat a word as an issue reference of the current repository when it is `#<n>` or `<n>`, where `<n>` is a positive integer, or a GitHub issue URL of the form CMD-ARG-006 accepts whose `<owner>` and `<repo>`, each turned into a slug per WS-ID-003, equal the current repository's `<org>` and `<repo>`.- [x] **CMD-ARG-003**: When `classify` is given `pr` followed by one word, or a single GitHub pull request URL (`https://github.com/<owner>/<repo>/pull/<n>`), `forge_hub.py` shall return kind `pr` with `ref` set to that word or URL.
 - [x] **CMD-ARG-004**: When `classify` is given `adopt` followed by one word, `forge_hub.py` shall return kind `adopt` with `branch` set to that word.
 - [x] **CMD-ARG-005**: If `classify` is given `pr` or `adopt` as the first word followed by other than exactly one word, then `forge_hub.py` shall return kind `invalid` with a `detail` giving the expected form.
 - [x] **CMD-ARG-006**: When `classify` is given a single GitHub issue URL (`https://github.com/<owner>/<repo>/issues/<n>`), `#<n>`, or `<n>`, where `<n>` is a positive integer, `forge_hub.py` shall return kind `issue` with `ref` set to that word.
 - [x] **CMD-ARG-007**: When `classify` is given a single word that is a valid workstream slug and names a workstream directory of the current repository's state directory, `forge_hub.py` shall return kind `resume` with `workstream` set to that word.
 - [x] **CMD-ARG-008**: When `classify` is given a single word that is a valid workstream slug but names no workstream of the current repository, `forge_hub.py` shall return kind `unknown` with `workstream` set to that word.
 - [x] **CMD-ARG-009**: When no other rule matches, `forge_hub.py classify` shall return kind `describe` with `text` set to the words joined by single spaces.
-- [x] **CMD-ARG-010**: `forge_hub.py classify` shall apply CMD-ARG-001, CMD-ARG-002, CMD-ARG-011 through CMD-ARG-017, and then CMD-ARG-003 through CMD-ARG-009, in that order, and return the first kind that matches.
+- [ ] **CMD-ARG-010**: `forge_hub.py classify` shall apply CMD-ARG-001, CMD-ARG-002, CMD-ARG-011 through CMD-ARG-017, CMD-ARG-018 through CMD-ARG-021, and then CMD-ARG-003 through CMD-ARG-009, in that order, and return the first kind that matches.
+
+## Workstream list
+
+- [ ] **CMD-LIST-001**: When `list` runs, `forge_hub.py` shall return the report of the workstream-state `list` (WS-LIST-001) with two fields added to each entry whose `status` is `OK`: `flow`, set to that workstream's `identity.flow`, and `report_url`, set to its `lifecycle.report_url`, or `null` when `lifecycle.report_url` is absent.
+- [ ] **CMD-LIST-002**: `forge_hub.py list` shall return every entry whose `status` is not `OK`, every field of the workstream-state `list` report, and the order of its entries unchanged.
+- [ ] **CMD-LIST-003**: `forge_hub.py list` shall change no file.
 
 ## Resume brief
 
 - [x] **CMD-BRIEF-001**: When `brief` runs, `forge_hub.py` shall run the workstream-state wake with the given `--workstream`, `--holder-pid`, and `--holder-session`, and when the wake status is not `OK`, return the wake report unchanged.
 - [x] **CMD-BRIEF-002**: When the wake status is `OK`, `forge_hub.py brief` shall return `status` `OK`, `lines` holding exactly five strings, and `pending_envelope`.
-- [x] **CMD-BRIEF-003**: `forge_hub.py brief` shall make line 1 `Workstream: <org>/<repo>/<workstream> (<repo_mode>, mode <mode>)` from `identity` and `config`, using `collab` when `config` has no `mode`.
+- [ ] **CMD-BRIEF-003**: `forge_hub.py brief` shall make line 1 `Workstream: <org>/<repo>/<workstream> (<flow>, <repo_mode>, mode <mode>)` from `identity`, `identity.flow`, and `config`, using `collab` when `config` has no `mode`.
 - [x] **CMD-BRIEF-004**: `forge_hub.py brief` shall make line 2 `Phase: <current_phase> (<last_agent> → <last_status>)`, or `Phase: <current_phase> (nothing run yet)` while `lifecycle.last_agent` is `null`.
-- [x] **CMD-BRIEF-005**: `forge_hub.py brief` shall make line 3 `Progress: <completed count> of <assigned count> scope patterns complete; remaining: <remaining patterns joined by ", ", or none>`, or `Progress: no plan yet` while `scope_manifest.assigned` is empty, followed by `; open blockers: <n>` when `blockers` is not empty.
+- [x] **CMD-BRIEF-005**: While `identity.flow` is neither `idea` nor `triage`, `forge_hub.py brief` shall make line 3 `Progress: <completed count> of <assigned count> scope patterns complete; remaining: <remaining patterns joined by ", ", or none>`, or `Progress: no plan yet` while `scope_manifest.assigned` is empty, followed by `; open blockers: <n>` when `blockers` is not empty.
+- [ ] **CMD-BRIEF-012**: While `identity.flow` is `idea` or `triage`, `forge_hub.py brief` shall make line 3 `Progress: sent <lifecycle.report_url>` when `lifecycle.report_url` is a non-empty string, or `Progress: nothing sent yet` otherwise, followed by `; open blockers: <n>` when `blockers` is not empty.
 - [x] **CMD-BRIEF-006**: `forge_hub.py brief` shall make line 4 `Hub context: ` followed by the first decision of the newest non-historical `hub` memory entry that has a decision, or `none recorded` when there is none.
 - [x] **CMD-BRIEF-007**: While `lifecycle.dispatched` is set and `envelopes/<dispatch_id>.json` exists, `forge_hub.py brief` shall make line 5 `Next step: Apply the result <agent> left (<status>)`, using `(unreadable)` when the file is not a JSON object with a `status`, and set `pending_envelope` to `true`.
 - [x] **CMD-BRIEF-008**: While CMD-BRIEF-007 does not apply and the phase is `INIT`, `forge_hub.py brief` shall make line 5 `Next step: Start routing (nothing has run yet)`.
@@ -81,13 +92,31 @@ Specs in the sections from *Identity* onward describe the Commander skill's proc
 
 - [D] **CMD-START-001**: When `/forge` is classified `issue`, `pr`, or `adopt`, the Commander shall run `resolve_state.py new` with `--issue`, `--pr`, or `--branch` and the classified value, and `--worktree-root .claude/worktrees`.
 - [D] **CMD-START-002**: When `/forge` is classified `describe`, the Commander shall derive a valid slug of two to five words from the text, other than `list`, `pr`, `adopt`, `stop`, `resume`, `mode`, and `drop`, and run `new --name` with it, or ask the user for a name when the text gives nothing to name; it shall also write the whole text, unchanged, to a file in its scratch directory with its file-write tool and pass that file to `new` as `--task-file`.
-- [D] **CMD-START-003**: The Commander shall pass `--base` only when the user named a base branch, `--set mode=<mode>` when the classification carries a `mode`, and other `--set` values only for settings the user asked for.
+- [D] **CMD-START-003**: The Commander shall pass `--base` only when the user named a base branch and the workstream is neither `idea` nor `triage`, `--set mode=<mode>` when the classification carries a `mode`, and other `--set` values only for settings the user asked for.
+- [D] **CMD-START-010**: When `/forge` is classified `idea`, the Commander shall derive a slug from `text` as CMD-START-002 does for a description, write the whole `text`, unchanged, to a file in its scratch directory with its file-write tool, and run `resolve_state.py new --idea --name <slug> --task-file <file> --worktree-root .claude/worktrees`.
+- [D] **CMD-START-011**: When `/forge` is classified `triage` and triage intake (CMD-TRI-*) settles an issue, the Commander shall run `resolve_state.py new --triage <ref> --worktree-root .claude/worktrees`, adding `--task-file` per CMD-TRI-008.
 - [D] **CMD-START-004**: When `new` returns `CREATED`, the Commander shall move the session into `worktree_path` with `EnterWorktree` and route with a `start` event.
 - [D] **CMD-START-005**: When `new` returns `BASE_CONFIRM_REQUIRED`, the Commander shall ask the user to confirm the base and, on confirmation, run `new` again with `--base-confirmed`.
-- [D] **CMD-START-006**: When `new` returns `DUPLICATE` or `STATE_EXISTS`, the Commander shall offer to resume the named workstream, and when the classification carried a `mode`, say that it was not applied and that `/forge mode` switches it.
-- [D] **CMD-START-007**: When `new` returns `BRANCH_CHECKED_OUT`, `BRANCH_EXISTS`, or `GH_FAILED`, the Commander shall report the status and its detail and start nothing.
+- [D] **CMD-START-006**: When `new` returns `DUPLICATE` or `STATE_EXISTS`, the Commander shall name the open workstream and offer to resume it, and when the classification carried a `mode`, say that it was not applied and that `/forge mode` switches it.
+- [D] **CMD-START-012**: When `new --idea` returns `STATE_EXISTS`, the Commander shall also offer to start the idea under another name the user gives.
+- [D] **CMD-START-007**: When `new` returns `BRANCH_CHECKED_OUT`, `BRANCH_EXISTS`, `GH_FAILED`, `FETCH_FAILED`, or `BASE_NOT_FOUND`, the Commander shall report the status and its detail and start nothing.
+- [D] **CMD-START-013**: When `new` returns `NO_TRACKER`, the Commander shall say that idea and triage workstreams need a GitHub `origin` to read or file issues and that this repository has none, offer no switch between `idea` and `triage`, and start nothing.
+- [D] **CMD-START-014**: When `new` returns `NO_COMMITS`, the Commander shall say that the repository has no commits yet, so there is no code to study, and start nothing.
 - [D] **CMD-START-008**: When `/forge` is classified `unknown`, the Commander shall ask whether to start a new workstream with that name or show the list.
 - [D] **CMD-START-009**: When `/forge` is classified `invalid`, the Commander shall show the detail and do nothing else.
+
+## Triage intake
+
+- [D] **CMD-TRI-001**: When `/forge` is classified `triage` with no `ref`, the Commander shall start nothing and ask with one `AskUserQuestion` whether to switch to `idea`, give an issue, or cancel.
+- [D] **CMD-TRI-002**: When the user chooses to switch to `idea`, the Commander shall take the classification's `text` as the idea's text, asking the user for it when there is none, and start per CMD-START-010 with no further triage intake.
+- [D] **CMD-TRI-003**: If the user's answer to the question for the idea's text is empty, then the Commander shall start nothing.
+- [D] **CMD-TRI-004**: When the user chooses to give an issue, the Commander shall run `forge_hub.py classify triage` followed by the words of the user's answer, and take the result's `ref` as the issue when it has one.
+- [D] **CMD-TRI-005**: If the classification of the user's answer per CMD-TRI-004 has no `ref`, then the Commander shall say that the answer is not an issue of this repository and ask again.
+- [D] **CMD-TRI-006**: When the user chooses to cancel, the Commander shall start nothing.
+- [D] **CMD-TRI-007**: When the triage's issue is settled and the notes are empty, the Commander shall ask once whether the user has anything to add, such as what they want from the issue, a log, or reference docs by path or link, and accept an empty answer.
+- [D] **CMD-TRI-008**: When the notes are not empty, the Commander shall write them, unchanged, to a file in its scratch directory with its file-write tool and pass it to `new --triage` as `--task-file`, giving a reference doc as the path or link the user gave and never as a copy of the doc; with empty notes it shall pass no `--task-file`.
+- [D] **CMD-TRI-009**: The Commander shall take as the triage's notes the command line's `text`, followed on a new line by any `text` of the answer that settled the issue per CMD-TRI-004, followed on a new line by any answer to CMD-TRI-007.
+- [D] **CMD-TRI-010**: While `/forge` is classified `triage` with a `ref` and a `text`, the Commander shall run `new --triage` without asking the user anything.
 
 ## Resuming
 
@@ -97,7 +126,7 @@ Specs in the sections from *Identity* onward describe the Commander skill's proc
 - [D] **CMD-RESUME-004**: When the user declines to continue, the Commander shall write a `hub` memory entry recording where the workstream stands and run `resolve_state.py release`.
 - [D] **CMD-RESUME-005**: When `brief` returns `ELSEWHERE`, the Commander shall move the session into the reported worktree with `EnterWorktree` and run `brief` again.
 - [D] **CMD-RESUME-006**: When `brief` returns `LOCKED`, the Commander shall show the holder and, only on the user's confirmation, run `resolve_state.py wake --steal` and then `brief` again.
-- [D] **CMD-RESUME-007**: When `brief` returns `LIST` or `NO_STATE`, or `/forge` is classified `list`, the Commander shall show the repository's workstreams from `resolve_state.py list` with name, phase, last status, last update, lock holder and liveness, and branch, and ask which to resume; for `NO_STATE` it shall also mention `/forge adopt <branch>`.
+- [D] **CMD-RESUME-007**: When `brief` returns `LIST` or `NO_STATE`, or `/forge` is classified `list`, the Commander shall show the repository's workstreams from `forge_hub.py list` with name, flow, phase, last status, last update, lock holder and liveness, and branch, and for an idea or triage workstream its `report_url` when it is not `null`, and ask which to resume; for `NO_STATE` it shall also mention `/forge adopt <branch>`.
 - [D] **CMD-RESUME-008**: When `brief` returns `IDENTITY_MISMATCH`, `STATE_INVALID`, or `DRIFT_UNKNOWN`, the Commander shall report the status and its detail and stop.
 
 ## Routing loop
@@ -110,7 +139,8 @@ Specs in the sections from *Identity* onward describe the Commander skill's proc
 - [D] **CMD-LOOP-006**: When `envelope` returns `ENVELOPE_UNREADABLE` or the router stops with `ENVELOPE_INVALID`, the Commander shall show the reason and, on retry, run `forge_hub.py envelope --discard` and route with no event.
 - [D] **CMD-LOOP-009**: When the router stops with `GUARD_INACTIVE`, the Commander shall show the `detail`, ask the user to fix the cause, and, on retry, run `forge_hub.py envelope --discard` and route with no event.
 - [D] **CMD-LOOP-007**: When the router returns `stop`, the Commander shall report the status and detail and end the loop.
-- [D] **CMD-LOOP-008**: When the router returns `close` or `done`, the Commander shall close the workstream per CMD-CLOSE-001.
+- [D] **CMD-LOOP-008**: When the router returns `done`, or `close` without `promote`, the Commander shall close the workstream per CMD-CLOSE-001.
+- [D] **CMD-LOOP-011**: When the router returns `close` with `promote`, the Commander shall promote the workstream per CMD-PROM-001.
 - [D] **CMD-LOOP-010**: When the router returns `mode_set` and CMD-SW-003 does not apply, the Commander shall report the new mode and then, when a subagent it started has not returned, wait for it and pick up its envelope per CMD-LOOP-004; otherwise it shall route with a `start` event when the phase is `INIT` and with no event in any other phase.
 - [D] **CMD-LOOP-009**: The Commander shall not write `state.json`, push, or commit other than the `dirty_tree` checkpoint.
 
@@ -134,7 +164,7 @@ Specs in the sections from *Identity* onward describe the Commander skill's proc
 
 ## Pauses
 
-- [D] **CMD-PAUSE-001**: When the router pauses with `plan_approval`, `council_signoff`, `findings_signoff`, `human_code_approval`, `publish_approval`, `report_approval`, `ci_none`, `dirty_tree`, or `attempt_limit`, the Commander shall ask the user with `AskUserQuestion` and route the answer.
+- [D] **CMD-PAUSE-001**: When the router pauses with `plan_approval`, `council_signoff`, `findings_signoff`, `human_code_approval`, `publish_approval`, `report_approval`, `promotion`, `ci_none`, `dirty_tree`, or `attempt_limit`, the Commander shall ask the user with `AskUserQuestion` and route the answer.
 - [D] **CMD-PAUSE-002**: When the router pauses with `edit_window` or `manual_merge`, the Commander shall show the question and what the user should do, and end its turn without asking.
 - [D] **CMD-PAUSE-003**: When routing an answer returns a pause of the same kind, other than a `publish_approval` whose payload has `refused`, the Commander shall show the router's question and end its turn.
 - [D] **CMD-PAUSE-004**: The Commander shall route every answer as the event written by `forge_hub.py answer`, writing any notes to a file with the file-write tool and passing it as `--notes-file`.
@@ -142,14 +172,35 @@ Specs in the sections from *Identity* onward describe the Commander skill's proc
 - [D] **CMD-PAUSE-010**: When presenting a `publish_approval` whose payload has `no_origin`, the Commander shall offer two choices, approve and merge, and hold, and not approve and push.
 - [D] **CMD-PAUSE-011**: When the router pauses `publish_approval` with `refused` in the payload, the Commander shall show the router's question, which carries the refusal reason, and ask the user per CMD-PAUSE-005 and CMD-PAUSE-010 instead of ending its turn.
 - [D] **CMD-PAUSE-006**: When presenting `council_signoff`, the Commander shall show the ruling's decision matrix and send `approve` with the chosen option's label, asking for notes on `reject`.
-- [D] **CMD-PAUSE-007**: When the user answers `revise` to `plan_approval` or `report_approval`, or `reject` to `human_code_approval` or `council_signoff`, the Commander shall ask for notes before routing the answer.
-- [D] **CMD-PAUSE-008**: When the user answers `dirty_tree` with `checkpoint`, the Commander shall commit every change as `wip(user): partial implementation` with no Forge trailers; with `stash`, it shall run `git stash push --include-untracked`; and when the git command fails, it shall report git's message and ask again without routing.
+- [D] **CMD-PAUSE-012**: When presenting `council_signoff` in an idea or triage workstream, the Commander shall offer `leave_open` as a third choice and, on `leave_open`, ask for optional notes and pass the user's text, unchanged, as `--notes-file` when the user gives any.
+- [D] **CMD-PAUSE-007**: When the user answers `revise` to `plan_approval` or `report_approval`, `replan` to `report_approval`, or `reject` to `human_code_approval` or `council_signoff`, the Commander shall ask for notes before routing the answer.
+- [D] **CMD-PAUSE-013**: When presenting `report_approval`, the Commander shall show the drafted text from the `report` of the envelope in the pause's `context_refs` whole: `title` and `body` for an issue, the target `issue` and `body` for a comment, and the pull request or review fields otherwise.
+- [D] **CMD-PAUSE-014**: When presenting `report_approval` in an idea or triage workstream, the Commander shall offer `approve` (send the draft), `revise` (the reporter rewords the draft), and `replan` (the planner reworks the proposal, then a new draft follows).
+- [D] **CMD-PAUSE-015**: When presenting `promotion`, the Commander shall show `lifecycle.report_url` as the issue filed or the comment posted and offer `promote` (close the study and start a build workstream for the issue with the proposal as its task) and `close`.
+- [D] **CMD-PAUSE-016**: When presenting `dirty_tree` in an idea or triage workstream, the Commander shall offer `stash` as the only choice.
+- [D] **CMD-PAUSE-008**: When the user answers `dirty_tree` with `checkpoint`, the Commander shall commit every change as `wip(user): partial implementation` with no Forge trailers; with `stash`, it shall stash per CMD-STASH-001; and when the git command fails, it shall report git's message and ask again without routing.
+
+## Stashing
+
+- [D] **CMD-STASH-001**: When stashing for a `dirty_tree` answer, the Commander shall run `git stash push -u -m "forge:<workstream>"` in the workstream worktree.
+- [D] **CMD-STASH-002**: After CMD-STASH-001 succeeds, the Commander shall run `git stash list --format='%H %gs'`, take the first entry whose subject ends in `forge:<workstream>`, report that entry's SHA, and say that `git stash apply <sha>` restores it.
+- [D] **CMD-STASH-003**: The Commander shall not run `git stash pop`, `git stash apply`, or `git stash drop`.
 - [D] **CMD-PAUSE-009**: When the user answers `dirty_tree` and `git status --porcelain` in the workstream worktree prints nothing, the Commander shall route the answer without running `git commit` or `git stash`.
 
 ## Close
 
 - [D] **CMD-CLOSE-001**: When closing a workstream, the Commander shall ask whether to remove the worktree, leave the worktree with `ExitWorktree` keeping it, and run `resolve_state.py close --workstream <slug>`, adding `--remove-worktree` only when the user said yes.
 - [D] **CMD-CLOSE-002**: When `close` returns `WORKTREE_DIRTY`, the Commander shall report git's message and tell the user that `/forge <workstream>` retries the close.
+
+## Promotion
+
+- [D] **CMD-PROM-001**: When promoting a workstream, the Commander shall ask whether to remove the study's worktree, leave the worktree with `ExitWorktree` keeping it, and run `resolve_state.py promote --workstream <slug> --worktree-root .claude/worktrees`, adding `--remove-worktree` only when the user said yes.
+- [D] **CMD-PROM-002**: When `promote` returns `PROMOTED`, the Commander shall say which build workstream started, move the session into its `worktree_path` with `EnterWorktree`, and route it with a `start` event.
+- [D] **CMD-PROM-003**: When `promote` returns `WORKTREE_DIRTY`, the Commander shall report the uncommitted paths and tell the user that `/forge <workstream>` retries the promotion.
+- [D] **CMD-PROM-004**: When `promote` returns `LOCKED`, the Commander shall show the holder of the build workstream and say that the study stays open.
+- [D] **CMD-PROM-005**: When `promote` returns `PROMOTE_NOT_REQUESTED`, `NOT_HOLDER`, or `STATE_INVALID`, the Commander shall report the status and its detail and end the loop.
+- [D] **CMD-PROM-006**: When `promote` returns a status of `new` other than `CREATED`, the Commander shall report it as CMD-START-006, CMD-START-007, CMD-START-013, and CMD-START-014 do for starting, and say that the study stays open and that `/forge <workstream>` retries the promotion.
+- [D] **CMD-PROM-007**: When `promote` returns a close status with `workstream`, the Commander shall report git's message, run `resolve_state.py release` for the build workstream that status names, and say that `/forge <study>` finishes the promotion.
 
 ## Hub memory
 
