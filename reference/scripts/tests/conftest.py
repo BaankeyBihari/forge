@@ -23,6 +23,9 @@ HOLDER_SESSION = "test-session"
 # settings neither slow nor change the tests; each test repository sets its own identity.
 os.environ["GIT_CONFIG_GLOBAL"] = os.devnull
 os.environ["GIT_CONFIG_NOSYSTEM"] = "1"
+# No detached auto-maintenance after commits: it writes into .git late and breaks snapshot tests.
+os.environ.update(GIT_CONFIG_COUNT="2", GIT_CONFIG_KEY_0="maintenance.auto", GIT_CONFIG_VALUE_0="false",
+                  GIT_CONFIG_KEY_1="gc.auto", GIT_CONFIG_VALUE_1="0")
 
 
 # --------------------------------------------------------------------------- git
