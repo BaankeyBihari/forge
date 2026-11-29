@@ -70,9 +70,9 @@ Design: `guard-design.md`. Implementation: `reference/scripts/guard_core.py` (de
 - [x] **GUARD-TRK-001**: For each `Bash` call reaching the command check, `guard_core.py` shall read the tracker index from `trackers.json` in the directory containing `guard_core.py`.
 - [x] **GUARD-TRK-002**: If the tracker index is missing, is not valid JSON, or is not a JSON object whose every value is an object with a string `skill` and an `operations` object whose every value is an object with an `access` of `read` or `write` and a `commands` list of strings each holding at least one word, then `guard_core.py` shall block the `Bash` call with `TRACKER_INDEX_INVALID`, naming the file, before checking any command part.
 - [x] **GUARD-TRK-003**: `guard_core.py` shall treat a command part as matching a tracker index command when the part's command word, compared by basename, equals the command's first word and the part's following words begin with the command's remaining words.
-- [ ] **GUARD-TRK-004**: `reference/trackers.json` shall hold a `github` entry whose `skill` is `forge-github-gh` and whose only write operations are `file_issue` with the command `gh issue create` and `comment_issue` with the command `gh issue comment`.
-- [ ] **GUARD-TRK-005**: `reference/trackers.json`'s `github` entry shall hold the read operations `read_issue` with the commands `gh issue view`, `gh api`, and `gh pr view`, and `search_related` with the commands `gh issue list` and `gh pr list`.
-- [ ] **GUARD-TRK-006**: `reference/scripts/trackers.json` shall be a symbolic link to `../trackers.json`.
+- [x] **GUARD-TRK-004**: `reference/trackers.json` shall hold a `github` entry whose `skill` is `forge-github-gh` and whose only write operations are `file_issue` with the command `gh issue create` and `comment_issue` with the command `gh issue comment`.
+- [x] **GUARD-TRK-005**: `reference/trackers.json`'s `github` entry shall hold the read operations `read_issue` with the commands `gh issue view`, `gh api`, and `gh pr view`, and `search_related` with the commands `gh issue list` and `gh pr list`.
+- [x] **GUARD-TRK-006**: `reference/scripts/trackers.json` shall be a symbolic link to `../trackers.json`.
 
 ## Order
 
