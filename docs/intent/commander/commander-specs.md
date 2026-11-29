@@ -25,7 +25,8 @@ Specs in the sections from *Identity* onward describe the Commander skill's proc
 - [ ] **CMD-ARG-019**: If `classify` is given the single word `idea`, then `forge_hub.py` shall return kind `invalid` with a `detail` giving the expected form `/forge idea <text>`.
 - [ ] **CMD-ARG-020**: When `classify` is given `triage` as the first word followed by a word that is an issue reference of the current repository (CMD-ARG-022), `forge_hub.py` shall return kind `triage` with `ref` set to that word and, when further words follow it, `text` set to those further words joined by single spaces, whatever they look like.
 - [ ] **CMD-ARG-021**: When `classify` is given `triage` as the first word and CMD-ARG-020 does not apply, `forge_hub.py` shall return kind `triage` with no `ref` and, when words follow `triage`, `text` set to every word after `triage` joined by single spaces.
-- [ ] **CMD-ARG-022**: `forge_hub.py classify` shall treat a word as an issue reference of the current repository when it is `#<n>` or `<n>`, where `<n>` is a positive integer, or a GitHub issue URL of the form CMD-ARG-006 accepts whose `<owner>` and `<repo>`, each turned into a slug per WS-ID-003, equal the current repository's `<org>` and `<repo>`.- [x] **CMD-ARG-003**: When `classify` is given `pr` followed by one word, or a single GitHub pull request URL (`https://github.com/<owner>/<repo>/pull/<n>`), `forge_hub.py` shall return kind `pr` with `ref` set to that word or URL.
+- [ ] **CMD-ARG-022**: `forge_hub.py classify` shall treat a word as an issue reference of the current repository when it is `#<n>` or `<n>`, where `<n>` is a positive integer, or a GitHub issue URL of the form CMD-ARG-006 accepts whose `<owner>` and `<repo>`, each turned into a slug per WS-ID-003, equal the current repository's `<org>` and `<repo>`.
+- [x] **CMD-ARG-003**: When `classify` is given `pr` followed by one word, or a single GitHub pull request URL (`https://github.com/<owner>/<repo>/pull/<n>`), `forge_hub.py` shall return kind `pr` with `ref` set to that word or URL.
 - [x] **CMD-ARG-004**: When `classify` is given `adopt` followed by one word, `forge_hub.py` shall return kind `adopt` with `branch` set to that word.
 - [x] **CMD-ARG-005**: If `classify` is given `pr` or `adopt` as the first word followed by other than exactly one word, then `forge_hub.py` shall return kind `invalid` with a `detail` giving the expected form.
 - [x] **CMD-ARG-006**: When `classify` is given a single GitHub issue URL (`https://github.com/<owner>/<repo>/issues/<n>`), `#<n>`, or `<n>`, where `<n>` is a positive integer, `forge_hub.py` shall return kind `issue` with `ref` set to that word.
@@ -91,7 +92,7 @@ Specs in the sections from *Identity* onward describe the Commander skill's proc
 ## Starting a workstream
 
 - [D] **CMD-START-001**: When `/forge` is classified `issue`, `pr`, or `adopt`, the Commander shall run `resolve_state.py new` with `--issue`, `--pr`, or `--branch` and the classified value, and `--worktree-root .claude/worktrees`.
-- [D] **CMD-START-002**: When `/forge` is classified `describe`, the Commander shall derive a valid slug of two to five words from the text, other than `list`, `pr`, `adopt`, `stop`, `resume`, `mode`, and `drop`, and run `new --name` with it, or ask the user for a name when the text gives nothing to name; it shall also write the whole text, unchanged, to a file in its scratch directory with its file-write tool and pass that file to `new` as `--task-file`.
+- [D] **CMD-START-002**: When `/forge` is classified `describe`, the Commander shall derive a valid slug of two to five words from the text, other than `list`, `pr`, `adopt`, `stop`, `resume`, `mode`, `drop`, `idea`, and `triage` and not starting with `idea-` or `triage-`, and run `new --name` with it, or ask the user for a name when the text gives nothing to name; it shall also write the whole text, unchanged, to a file in its scratch directory with its file-write tool and pass that file to `new` as `--task-file`.
 - [D] **CMD-START-003**: The Commander shall pass `--base` only when the user named a base branch and the workstream is neither `idea` nor `triage`, `--set mode=<mode>` when the classification carries a `mode`, and other `--set` values only for settings the user asked for.
 - [D] **CMD-START-010**: When `/forge` is classified `idea`, the Commander shall derive a slug from `text` as CMD-START-002 does for a description, write the whole `text`, unchanged, to a file in its scratch directory with its file-write tool, and run `resolve_state.py new --idea --name <slug> --task-file <file> --worktree-root .claude/worktrees`.
 - [D] **CMD-START-011**: When `/forge` is classified `triage` and triage intake (CMD-TRI-*) settles an issue, the Commander shall run `resolve_state.py new --triage <ref> --worktree-root .claude/worktrees`, adding `--task-file` per CMD-TRI-008.
@@ -109,13 +110,13 @@ Specs in the sections from *Identity* onward describe the Commander skill's proc
 
 - [D] **CMD-TRI-001**: When `/forge` is classified `triage` with no `ref`, the Commander shall start nothing and ask with one `AskUserQuestion` whether to switch to `idea`, give an issue, or cancel.
 - [D] **CMD-TRI-002**: When the user chooses to switch to `idea`, the Commander shall take the classification's `text` as the idea's text, asking the user for it when there is none, and start per CMD-START-010 with no further triage intake.
-- [D] **CMD-TRI-003**: If the user's answer to the question for the idea's text is empty, then the Commander shall start nothing.
+- [D] **CMD-TRI-003**: If the user's answer to the question for the idea's text is empty or only whitespace, then the Commander shall start nothing.
 - [D] **CMD-TRI-004**: When the user chooses to give an issue, the Commander shall run `forge_hub.py classify triage` followed by the words of the user's answer, and take the result's `ref` as the issue when it has one.
-- [D] **CMD-TRI-005**: If the classification of the user's answer per CMD-TRI-004 has no `ref`, then the Commander shall say that the answer is not an issue of this repository and ask again.
+- [D] **CMD-TRI-005**: If the classification of the user's answer per CMD-TRI-004 has no `ref`, then the Commander shall say that the answer is not an issue of this repository and ask the three-way question of CMD-TRI-001 again.
 - [D] **CMD-TRI-006**: When the user chooses to cancel, the Commander shall start nothing.
-- [D] **CMD-TRI-007**: When the triage's issue is settled and the notes are empty, the Commander shall ask once whether the user has anything to add, such as what they want from the issue, a log, or reference docs by path or link, and accept an empty answer.
-- [D] **CMD-TRI-008**: When the notes are not empty, the Commander shall write them, unchanged, to a file in its scratch directory with its file-write tool and pass it to `new --triage` as `--task-file`, giving a reference doc as the path or link the user gave and never as a copy of the doc; with empty notes it shall pass no `--task-file`.
-- [D] **CMD-TRI-009**: The Commander shall take as the triage's notes the command line's `text`, followed on a new line by any `text` of the answer that settled the issue per CMD-TRI-004, followed on a new line by any answer to CMD-TRI-007.
+- [D] **CMD-TRI-007**: When the triage's issue is settled and the notes are empty or only whitespace, the Commander shall ask once whether the user has anything to add, such as what they want from the issue, a log, or reference docs by path or link, and accept an empty answer.
+- [D] **CMD-TRI-008**: When the notes hold a character other than whitespace, the Commander shall write them, unchanged, to a file in its scratch directory with its file-write tool and pass it to `new --triage` as `--task-file`, giving a reference doc as the path or link the user gave and never as a copy of the doc; with notes that are empty or only whitespace it shall pass no `--task-file`.
+- [D] **CMD-TRI-009**: The Commander shall take as the triage's notes the command line's `text`, any `text` of the answer that settled the issue per CMD-TRI-004, and any answer to CMD-TRI-007, in that order, joined by newlines and leaving out each that is absent or empty.
 - [D] **CMD-TRI-010**: While `/forge` is classified `triage` with a `ref` and a `text`, the Commander shall run `new --triage` without asking the user anything.
 
 ## Resuming
@@ -176,14 +177,14 @@ Specs in the sections from *Identity* onward describe the Commander skill's proc
 - [D] **CMD-PAUSE-007**: When the user answers `revise` to `plan_approval` or `report_approval`, `replan` to `report_approval`, or `reject` to `human_code_approval` or `council_signoff`, the Commander shall ask for notes before routing the answer.
 - [D] **CMD-PAUSE-013**: When presenting `report_approval`, the Commander shall show the drafted text from the `report` of the envelope in the pause's `context_refs` whole: `title` and `body` for an issue, the target `issue` and `body` for a comment, and the pull request or review fields otherwise.
 - [D] **CMD-PAUSE-014**: When presenting `report_approval` in an idea or triage workstream, the Commander shall offer `approve` (send the draft), `revise` (the reporter rewords the draft), and `replan` (the planner reworks the proposal, then a new draft follows).
-- [D] **CMD-PAUSE-015**: When presenting `promotion`, the Commander shall show `lifecycle.report_url` as the issue filed or the comment posted and offer `promote` (close the study and start a build workstream for the issue with the proposal as its task) and `close`.
+- [D] **CMD-PAUSE-015**: When presenting `promotion`, the Commander shall show the pause's question, which names `lifecycle.report_url`, as the issue filed or the comment posted and offer `promote` (close the study and start a build workstream for the issue with the proposal as its task) and `close`.
 - [D] **CMD-PAUSE-016**: When presenting `dirty_tree` in an idea or triage workstream, the Commander shall offer `stash` as the only choice.
 - [D] **CMD-PAUSE-008**: When the user answers `dirty_tree` with `checkpoint`, the Commander shall commit every change as `wip(user): partial implementation` with no Forge trailers; with `stash`, it shall stash per CMD-STASH-001; and when the git command fails, it shall report git's message and ask again without routing.
 
 ## Stashing
 
 - [D] **CMD-STASH-001**: When stashing for a `dirty_tree` answer, the Commander shall run `git stash push -u -m "forge:<workstream>"` in the workstream worktree.
-- [D] **CMD-STASH-002**: After CMD-STASH-001 succeeds, the Commander shall run `git stash list --format='%H %gs'`, take the first entry whose subject ends in `forge:<workstream>`, report that entry's SHA, and say that `git stash apply <sha>` restores it.
+- [D] **CMD-STASH-002**: After CMD-STASH-001 succeeds, the Commander shall run `git stash list --format='%H %gs'`, take the first entry whose subject ends in `: forge:<workstream>`, report that entry's SHA, and say that `git stash apply <sha>` restores it.
 - [D] **CMD-STASH-003**: The Commander shall not run `git stash pop`, `git stash apply`, or `git stash drop`.
 - [D] **CMD-PAUSE-009**: When the user answers `dirty_tree` and `git status --porcelain` in the workstream worktree prints nothing, the Commander shall route the answer without running `git commit` or `git stash`.
 
@@ -196,11 +197,12 @@ Specs in the sections from *Identity* onward describe the Commander skill's proc
 
 - [D] **CMD-PROM-001**: When promoting a workstream, the Commander shall ask whether to remove the study's worktree, leave the worktree with `ExitWorktree` keeping it, and run `resolve_state.py promote --workstream <slug> --worktree-root .claude/worktrees`, adding `--remove-worktree` only when the user said yes.
 - [D] **CMD-PROM-002**: When `promote` returns `PROMOTED`, the Commander shall say which build workstream started, move the session into its `worktree_path` with `EnterWorktree`, and route it with a `start` event.
-- [D] **CMD-PROM-003**: When `promote` returns `WORKTREE_DIRTY`, the Commander shall report the uncommitted paths and tell the user that `/forge <workstream>` retries the promotion.
+- [D] **CMD-PROM-003**: When `promote` returns `WORKTREE_DIRTY` without `workstream`, the Commander shall report the uncommitted paths and tell the user that `/forge <workstream>` retries the promotion.
 - [D] **CMD-PROM-004**: When `promote` returns `LOCKED`, the Commander shall show the holder of the build workstream and say that the study stays open.
-- [D] **CMD-PROM-005**: When `promote` returns `PROMOTE_NOT_REQUESTED`, `NOT_HOLDER`, or `STATE_INVALID`, the Commander shall report the status and its detail and end the loop.
-- [D] **CMD-PROM-006**: When `promote` returns a status of `new` other than `CREATED`, the Commander shall report it as CMD-START-006, CMD-START-007, CMD-START-013, and CMD-START-014 do for starting, and say that the study stays open and that `/forge <workstream>` retries the promotion.
-- [D] **CMD-PROM-007**: When `promote` returns a close status with `workstream`, the Commander shall report git's message, run `resolve_state.py release` for the build workstream that status names, and say that `/forge <study>` finishes the promotion.
+- [D] **CMD-PROM-005**: When `promote` returns `PROMOTE_NOT_REQUESTED`, or `NOT_HOLDER` or `STATE_INVALID` without `workstream`, the Commander shall report the status and its detail and end the loop.
+- [D] **CMD-PROM-006**: When `promote` returns `DUPLICATE`, `STATE_EXISTS`, `BRANCH_EXISTS`, `BRANCH_CHECKED_OUT`, `GH_FAILED`, `FETCH_FAILED`, or `BASE_NOT_FOUND`, the Commander shall report it as CMD-START-006 and CMD-START-007 do for starting, without CMD-START-006's remark about a `mode`, and say that the study stays open and that `/forge <workstream>` retries the promotion.
+- [D] **CMD-PROM-008**: If `promote` exits with a usage error, then the Commander shall report its message, say that the study stays open, and end the loop.
+- [D] **CMD-PROM-007**: When `promote` returns `WORKTREE_DIRTY`, `NOT_HOLDER`, or `STATE_INVALID` with `workstream`, the Commander shall report git's message, run `resolve_state.py release` for the build workstream that status names, and say that `/forge <study>` finishes the promotion.
 
 ## Hub memory
 
