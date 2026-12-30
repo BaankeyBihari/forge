@@ -1833,6 +1833,18 @@ def test_ci_none(r):
     assert r.user("approve")["action"] == "close"
 
 
+# @spec ROUTE-BUILD-048
+@pytest.mark.skip(reason="skeleton")
+def test_ci_none_question_is_the_stripped_summary_then_the_choice():
+    pass
+
+
+# @spec ROUTE-BUILD-049
+@pytest.mark.skip(reason="skeleton")
+def test_ci_none_question_without_a_summary_says_no_runs_found():
+    pass
+
+
 # @spec ROUTE-BUILD-031
 def test_reconcile_pass_resumes(r):
     r.goto("RECONCILE", after_reconcile="QA_FULL", resume_phase="VERIFY_FINAL")
