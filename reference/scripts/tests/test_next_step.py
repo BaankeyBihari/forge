@@ -3398,6 +3398,27 @@ def test_shaping_payload_says_why_skip_is_refused(r, assigned, named):
     assert all(x in refused for x in named) and "src/**" not in refused
 
 
+# @spec ROUTE-REDO-002
+def test_outstanding_shape_dispatch_is_returned_again(r):
+    at_shape(r)
+    first = r.state()["lifecycle"]["invoke"]
+    again = r.run()
+    assert dispatches(again, "forge-planner", "shape") and again["phase"] == "SHAPE"
+    assert again["invoke"] == first
+
+
+# @spec ROUTE-REDO-001
+@pytest.mark.parametrize("assigned", [["src/**"], ["src/**", "tests/**"]], ids=["skip-allowed", "skip-refused"])
+def test_pending_shaping_approval_is_returned_again(r, assigned):
+    first = shaping_approval(r, assigned=assigned)
+    awaiting = r.state()["lifecycle"]["awaiting"]
+    assert awaiting["payload"]["shape"] is True
+    again = r.run()
+    assert pauses(again, "plan_approval")
+    assert all(again[k] == first[k] for k in ("question", "options", "context_refs"))
+    assert r.state()["lifecycle"]["awaiting"] == awaiting
+
+
 # @spec ROUTE-SHAPE-009
 @pytest.mark.parametrize("proposed, option, spec_work", [
     (True, None, True), (False, None, False), (False, "spec", True), (True, "skip", False),
