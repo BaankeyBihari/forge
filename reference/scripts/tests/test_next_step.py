@@ -1833,6 +1833,30 @@ def test_ci_none(r):
     assert r.user("approve")["action"] == "close"
 
 
+# @spec ROUTE-BUILD-048
+def test_ci_none_question_is_the_stripped_summary_then_the_choice(r):
+    r.goto("CI_WATCH")
+    paused = r.result("CI_NONE", summary="  \nThe pull request is merged and lint failed.\n ")
+    assert pauses(paused, "ci_none")
+    assert paused["question"] == ("The pull request is merged and lint failed. "
+                                  "Close the workstream, or wait and watch again?")
+
+
+# @spec ROUTE-BUILD-049
+@pytest.mark.parametrize("summary", [None, "", " \n\t "], ids=["missing", "empty", "whitespace"])
+def test_ci_none_question_without_a_summary_says_no_runs_found(r, summary):
+    r.goto("CI_WATCH")
+    d = r.state()["lifecycle"]["dispatched"]
+    write_guard_record(r.sp, d)
+    envelope = {"dispatch_id": d["dispatch_id"], "agent": d["agent"], "status": "CI_NONE",
+                "head_sha": head(r.wt), "files_touched": []}
+    if summary is not None:
+        envelope["summary"] = summary
+    paused = r.run({"type": "result", "envelope": envelope})
+    assert pauses(paused, "ci_none")
+    assert paused["question"] == "No CI runs found. Close the workstream, or wait and watch again?"
+
+
 # @spec ROUTE-BUILD-031
 def test_reconcile_pass_resumes(r):
     r.goto("RECONCILE", after_reconcile="QA_FULL", resume_phase="VERIFY_FINAL")

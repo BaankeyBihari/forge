@@ -7,7 +7,7 @@ prefix: GH
 
 ## Context and Design Philosophy
 
-`forge-github-gh` (in `reference/skills/forge-github-gh/`) holds the `gh` commands Forge's roles run against GitHub: issues, pull requests, and workflow runs. It is Forge's tracker adapter for GitHub (HLD, *Trackers*) and, because pull requests and CI are GitHub-only, also the home of every pull request and CI command.
+`forge-github-gh` (in `reference/skills/forge-github-gh/`) holds the `gh` commands Forge's roles run against GitHub: issues, pull requests, and CI checks. It is Forge's tracker adapter for GitHub (HLD, *Trackers*) and, because pull requests and CI are GitHub-only, also the home of every pull request and CI command.
 
 The skill says *how* to carry out an operation: the command, the fields it asks for, and what its output means. The role skill that uses it says *what* to do with the result: which files to write, what to return. A role's skill names the operations it carries out; it does not repeat their commands.
 
@@ -21,7 +21,7 @@ reference/skills/forge-github-gh/
   references/
     issues.md         # issues: read, search, file, comment
     pulls.md          # pull requests: read, create, edit, review
-    ci.md             # workflow runs: list, wait, view, rerun
+    ci.md             # CI: list and wait for checks, view and rerun runs
 ```
 
 `claude/skills/forge-github-gh` links to it, as every other Forge skill is linked, so the installer copies it with the rest.
@@ -42,9 +42,9 @@ It tells the role to read a reference file, from the `references/` directory bes
 
 It also states the rules every `gh` call shares:
 
-- **Where to run, and which repository.** In `identity.worktree_path`, so `gh` takes the host from the worktree's remotes. A command about an issue or pull request known by its URL takes the repository from that URL: it passes the URL, or, in a `gh api` path, the owner, repository, and number in it, so the read reaches the item even when it lives in another repository. Every other command acting on a repository passes `-R identity.org/identity.repo`: a search, a bare issue or pull request number, and every workflow-run command. `gh` otherwise picks a repository by its own remote order (an `upstream` remote first), which can differ from the `origin` the workstream is named from. `-R` goes after the command's subcommand words (`gh run rerun <id> -R <org>/<repo>`), because the guard reads the words right after `gh` to decide what a command is. `gh api user` names no repository.
+- **Where to run, and which repository.** In `identity.worktree_path`, so `gh` takes the host from the worktree's remotes. A command about an issue or pull request known by its URL takes the repository from that URL: it passes the URL, or, in a `gh api` path, the owner, repository, and number in it, so the read reaches the item even when it lives in another repository. Every other command acting on a repository passes `-R identity.org/identity.repo`: a search, a bare issue or pull request number, and every workflow and workflow-run command. `gh` otherwise picks a repository by its own remote order (an `upstream` remote first), which can differ from the `origin` the workstream is named from. `-R` goes after the command's subcommand words (`gh run rerun <id> -R <org>/<repo>`), because the guard reads the words right after `gh` to decide what a command is. `gh api user` names no repository.
 - **Output.** Ask for JSON with named fields (`--json <fields>`), never `gh`'s human-readable tables, so the result is parsed rather than read.
-- **Failure.** A `gh` command that exits non-zero ends the operation: the role returns `ERROR` with `gh`'s message. When the message says `gh` is not authenticated, the role says the user must run `gh auth login`; it never runs `gh auth` itself.
+- **Failure.** A `gh` command that exits non-zero ends the operation: the role returns `ERROR` with `gh`'s message. When the message says `gh` is not authenticated, the role says the user must run `gh auth login`; it never runs `gh auth` itself. One command has non-zero exits that are results: `gh pr checks` exits 8 when checks are pending, and exits non-zero saying `no checks reported` when there are none, which reads as an empty list. Any other non-zero exit from it is a failure like the rest.
 - **Reads stay reads.** `gh api` reads pass no method other than `GET` (`-X`) and no field (`-f`, `-F`, `--raw-field`, `--field`, `--input`, which switch it to `POST`), and never call `gh api graphql`, which always sends a `POST`.
 - **Text goes in files.** A command that sends text (a body, a comment, a review) takes it from a file in the session scratchpad (`--body-file`, `--input`), never inline, so quoting cannot change it. A title, which `gh pr create`, `gh pr edit`, and `gh issue create` take only inline (`--title`), goes in single quotes with each `'` in it written `'\''`.
 
@@ -75,14 +75,29 @@ Creating, updating, and reviewing a pull request are the file's only writes.
 
 ### `references/ci.md`
 
+- **Find a branch's pull request in any state**: `gh pr list -R <org>/<repo> --head <branch> --state all --json number,state,headRefOid,url`. `state` is `OPEN`, `MERGED`, or `CLOSED`.
+- **List the active workflows**: `gh workflow list -R <org>/<repo> --json name`, which leaves out disabled workflows.
+- **A branch's latest commit**: `gh api repos/<org>/<repo>/git/matching-refs/heads/<branch>`, filtered with `--jq` to the `object.sha` of the ref that is exactly `refs/heads/<branch>`. A branch GitHub does not have, such as an unpushed base, gives an empty result rather than a failure.
+- **The latest merged pull request**: `gh pr list -R <org>/<repo> --state merged --limit 20 --json number,headRefOid,mergedAt`, taking the one with the latest `mergedAt` after leaving out a given number.
 - **List the runs for a commit**: `gh run list -R <org>/<repo> --commit <sha> --limit 100 --json databaseId,name,status,conclusion,attempt,url`.
-- **Wait for runs to appear**: one shell command that lists the runs for the commit, as above, every 30 seconds for up to 5 minutes and stops at the first non-empty list.
-- **Wait for runs to finish, in rounds**: one shell command per round that lists them every 30 seconds for up to 9 minutes, within the shell call's 10-minute limit, and stops early when no run is unfinished or one is `waiting`. Its first line carries the round number, so no two rounds are identical and the guard's duplicate-call breaker never trips.
+- **A pull request's checks**: `gh pr checks <number> -R <org>/<repo> --json name,state,bucket,link,description,workflow`. It lists check runs and commit statuses together. An Actions check has a `workflow`; an external one has an empty `workflow`. `bucket` is `pass`, `fail`, `pending`, `skipping`, or `cancel`.
+- **The checks on a commit**: `gh api --paginate` reads of `repos/<org>/<repo>/commits/<sha>/check-runs` (`.check_runs[]`) and `repos/<org>/<repo>/commits/<sha>/status` (`.statuses[]`), printed as one list in the shape of *A pull request's checks*, so a role judges both alike. A check run is an Actions check when its `app.slug` is `github-actions`; every other check run and every status is external. The bucket follows `gh pr checks`:
+
+  | `bucket` | Check run | Commit status |
+  |---|---|---|
+  | `pass` | `success` | `success` |
+  | `skipping` | `skipped`, `neutral` | — |
+  | `fail` | `failure`, `timed_out`, `startup_failure`, `action_required` | `failure`, `error` |
+  | `cancel` | `cancelled` | — |
+  | `pending` | Not completed, or `stale` | `pending` |
+
+- **Wait for checks to appear**: one shell command that reads the pull request, the runs for the commit, and its other checks every 30 seconds for up to 5 minutes. It stops at the first poll where the commit has a check and none of the expected names is missing, or where the pull request is no longer open. The expected names come from a file in the session scratchpad, one per line, so quoting cannot change them; an empty file expects none.
+- **Wait for checks to finish, in rounds**: one shell command per round that makes the same reads every 30 seconds for up to 9 minutes, within the shell call's 10-minute limit, and stops early when nothing is unfinished, a run is `waiting`, or the pull request is no longer open. Its first line carries the round number, so no two rounds are identical and the guard's duplicate-call breaker never trips. It ends by printing the pull request's state, the runs, and the external checks.
 - **A failed run's failures**: `gh run view <id> -R <org>/<repo> --json jobs`, keeping the failed jobs and their failed steps, and `gh run view <id> -R <org>/<repo> --log-failed`, trimmed to its last 300 lines.
 - **Failed runs of a commit**: `gh run list -R <org>/<repo> --commit <sha> --limit 100 --json databaseId,conclusion`, filtered with `--jq` to the `databaseId` of each run concluded `failure`, `timed_out`, `startup_failure`, or `cancelled`, the conclusions the scout counts as failed (scout design, *CI_WATCH*). A run's conclusion is that of its latest attempt, so these are the runs whose latest attempt failed.
 - **Re-run failed jobs**: `gh run rerun <id> -R <org>/<repo> --failed`, the only write in the file.
 
-Both waiting commands check, before each poll, whether `.STOP_FORGE` exists at the main worktree's root (`dirname "$(git rev-parse --path-format=absolute --git-common-dir)"`) or at the workstream worktree's root, and exit printing `STOP_FORGE` when it does. A `gh` call in them that exits non-zero ends the command at once, non-zero and printing `gh`'s message, so a failure is never read as an empty or finished list. How long to keep issuing rounds, and what each conclusion counts as, is the role's to decide (scout design, *CI_WATCH*); the failed-runs filter carries the scout's list of failed conclusions and changes with it.
+In both waiting commands a pull request takes part only while its head commit is the watched commit, an open one before a merged or closed one and then the newest; with none, the other checks come from *The checks on a commit*. Both check, before each poll, whether `.STOP_FORGE` exists at the main worktree's root (`dirname "$(git rev-parse --path-format=absolute --git-common-dir)"`) or at the workstream worktree's root, and exit printing `STOP_FORGE` when it does. A `gh` call in them that fails ends the command at once, non-zero and printing `gh`'s message, so a failure is never read as an empty or finished list; the two `gh pr checks` results the *Failure* rule excepts are read as results. How long to keep issuing rounds, which checks to expect, and what each conclusion or bucket counts as, is the role's to decide (scout design, *CI_WATCH*); the failed-runs filter carries the scout's list of failed conclusions and changes with it.
 
 ## How a Role Gets the Skill
 
@@ -94,11 +109,12 @@ A role that uses `forge-github-gh` preloads it through its agent profile's `skil
 |---|---|---|---|
 | Delivery to a role | Preloaded through the agent profile's `skills:` list | The dispatch names the adapter skill from `identity.tracker` and its tracker index entry | Pull request and CI operations need the skill in every workstream, so a per-workstream pick would still have to deliver it always; with one adapter there is nothing to pick between. |
 | Split between this skill and a role's skill | Commands and the meaning of their output here; what to write and return in the role skill | Whole procedures (files, statuses) here | Two roles carry out the same operation with different results to write; procedures here would mix every role's policy into a shared file. |
-| CI waiting loops | In `references/ci.md`, with the stop-file check and round number | In the scout skill | The loops are `gh` polling, and their shape (one command within the shell's time limit, a distinct first line) is what any role waiting on runs needs. |
+| CI waiting loops | In `references/ci.md`, with the stop-file check and round number | In the scout skill | The loops are `gh` polling, and their shape (one command within the shell's time limit, a distinct first line) is what any role waiting on checks needs. |
+| `gh pr checks` exit codes | Exit 8 and `no checks reported` are results; every other non-zero exit is a failure | Every non-zero exit is a failure; ignore the exit code | A pull request with no check yet is an ordinary state while a role waits for one, and failing on it would end the wait. Ignoring the code would read an authentication or network failure as a pull request without checks. |
 | Selecting failed runs to re-run | One `gh run list` whose `--jq` filter yields the failed runs' ids | The role filters the full run list itself | Re-running needs only the failed runs' ids, which one filter yields in one command, with nothing for the role to parse. |
 | Searching related work | `gh issue list --search` and `gh pr list --search` | `gh search issues` and `gh search prs` | The `list` commands are scoped to one repository and return only issues or only pull requests; `gh search` searches all of GitHub, so a call that omits the repository would bring in unrelated work. |
 | Repository each `gh` call names | An item known by its URL by that URL; every other command `-R identity.org/identity.repo` | `identity.org`/`identity.repo` in every call; the repository `gh` resolves (`{owner}/{repo}`, bare numbers, no `-R`) | `gh` resolves an `upstream` remote before `origin`, so a command naming no repository can reach the wrong one. Linked items can live in other repositories, so only an item's URL always names the item that was read. A command with no URL (a search, a bare number, a workflow run) concerns the workstream's repository, the one its issues are filed in and named from. |
-| Helper scripts | None | A script that merges review comments and reviews, or waits for runs | Each read is one `gh` command or a short pipeline; a script would be one more thing to install and test for no check a script makes better. |
+| Helper scripts | None | A script that merges review comments and reviews, or waits for checks | Each read is one `gh` command or a short pipeline; a script would be one more thing to install and test for no check a script makes better. |
 | Finding an issue a role filed earlier | `gh issue list` over the repository's latest 100 issues, filtered with `--jq` on the marker | `gh issue list --search` or `gh search issues` for the marker text | A search goes through GitHub's search index, which can trail behind an issue filed moments before, so the read meant to stop a second send would miss the first. An earlier send outside the latest 100 issues is not found; a send moments old always is. |
 | Passing a title | Inline in single quotes, each `'` written `'\''` | A file, as for bodies; `gh api` with a JSON payload | `gh pr create`, `gh pr edit`, and `gh issue create` take a title only inline. A `gh api` write in their place would be a different command for the guard to classify, for one field. |
 

@@ -697,7 +697,10 @@ def apply_result(ctx, env):
     if status == "CI_GREEN":
         return close()
     if status == "CI_NONE":
-        return pause("ci_none", phase)
+        # @spec ROUTE-BUILD-048, ROUTE-BUILD-049
+        reason = (env.get("summary") or "").strip()
+        return pause("ci_none", phase,
+                     question=f"{reason} Close the workstream, or wait and watch again?" if reason else None)
     if status == "REPORT_DRAFTED":
         return pause("report_approval", phase, context_refs=[ctx.lc["report_input"]])
     if status == "REPORT_SENT":

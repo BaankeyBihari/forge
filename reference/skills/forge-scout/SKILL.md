@@ -29,7 +29,7 @@ Before running a mode's `gh` commands, read the `forge-github-gh` reference file
 <!-- @spec SPOKE-SCOUT-FILE-001, SPOKE-SCOUT-FILE-002 -->
 ## 3. Files
 
-Write each file of your mode whole, replacing any file of the same name an earlier dispatch left in `<scout>`. When a `gh` command exits non-zero, return `ERROR` with `gh`'s message and leave no file written in part.
+Write each file of your mode whole, replacing any file of the same name an earlier dispatch left in `<scout>`. When a `gh` command exits non-zero, other than with an outcome the `forge-github-gh` skill counts as a result, return `ERROR` with `gh`'s message and leave no file written in part.
 
 <!-- @spec SPOKE-SCOUT-PRE-001 -->
 ## 4. Mode `PRE_PLAN`
@@ -78,34 +78,68 @@ Read `identity.pr`. Write:
 
 Return `OK`.
 
-<!-- @spec SPOKE-SCOUT-CI-001 -->
-## 9. Mode `CI_WATCH`: find the runs
+<!-- @spec SPOKE-SCOUT-CI-009, SPOKE-SCOUT-CI-010, SPOKE-SCOUT-CI-011, SPOKE-SCOUT-CI-012, SPOKE-SCOUT-CI-013 -->
+## 9. Mode `CI_WATCH`: what is watched
 
-List the runs for `HEAD`, again every 30 seconds for up to 5 minutes while there are none. Still none: return `CI_NONE`.
+You watch every **check** on `HEAD` and return one verdict. A check is an Actions run, or an external check: a check run or commit status that a service outside GitHub Actions reports.
 
-<!-- @spec SPOKE-SCOUT-CI-002, SPOKE-SCOUT-CI-007, SPOKE-SCOUT-CI-008 -->
-## 10. Wait in rounds
+1. **The pull request.** Find the branch's pull request in any state, from `identity.branch`. It counts only when its head commit is `HEAD`; of several, an open one comes before a merged or closed one, then the newest. When none counts, go on without one.
+2. **Known checks.** Read the checks on the latest commit of `identity.base_branch` and on the head commit of the latest merged pull request other than the one that counts. Their names are the known checks. Write them to `<scratchpad>/expected-checks.txt`, one per line, leaving the file empty when there are none.
+3. **What is there now.** Read the runs for `HEAD` and its external checks: from the pull request's checks when one counts, from the checks on `HEAD` when none does. Actions jobs listed among the checks only show which known checks have appeared: **judge runs, never their jobs.**
+4. **Nothing will run.** With no active workflow, no check on `HEAD`, and no known check, return `CI_NONE` at once.
 
-Wait for the runs to finish in rounds. Each round is **one** shell command, run with a 600000 ms timeout, numbered in its first line so no two rounds are identical.
+<!-- @spec SPOKE-SCOUT-CI-001, SPOKE-SCOUT-CI-002, SPOKE-SCOUT-CI-007, SPOKE-SCOUT-CI-008, SPOKE-SCOUT-CI-015, SPOKE-SCOUT-CI-018, SPOKE-SCOUT-CI-023 -->
+## 10. Wait
+
+Both waits are **one** shell command each, run with a 600000 ms timeout. Both read the pull request on every poll and end once the one that counts is merged or closed: judge the checks as they stand. The state read on the last poll decides whether it is open, merged, or closed.
+
+1. **For checks to appear**, up to 5 minutes, until `HEAD` has a check and no known check is missing. Still no check at all: return `CI_NONE`. A known check still missing while others are there does not hold the verdict back: go on, and if it is still missing when you judge, name it in your summary.
+2. **For checks to finish**, in rounds, each numbered in its first line so no two are identical. Run the next round while a run is not `completed` or an external check is `pending`, unless a run is `waiting`.
+
+With the pull request open, or none, give no `CI_GREEN`, `CI_FAILED`, or `ERROR` verdict on the checks before the wait for them to appear has ended, even when every check already there has finished.
 
 - `STOP_FORGE` printed: the kill switch is set. **Stop**: end your turn saying which file exists, without running another command; the guard blocks every further call.
-- Runs still not `completed` (and none `waiting`): run the next round.
-- After **60 minutes** of rounds with runs still unfinished: return `ERROR` saying which runs are still in progress; resuming the workstream watches again.
+- After **60 minutes** of rounds with checks still unfinished, and the pull request open or none: return `ERROR` naming the runs and external checks still in progress; resuming the workstream watches again.
 
-<!-- @spec SPOKE-SCOUT-CI-003, SPOKE-SCOUT-CI-004, SPOKE-SCOUT-CI-005, SPOKE-SCOUT-CI-006 -->
-## 11. Judge the runs
+<!-- @spec SPOKE-SCOUT-CI-003, SPOKE-SCOUT-CI-004, SPOKE-SCOUT-CI-005, SPOKE-SCOUT-CI-006, SPOKE-SCOUT-CI-014, SPOKE-SCOUT-CI-016, SPOKE-SCOUT-CI-017 -->
+## 11. Judge the checks
 
-| Run | Counts as |
+| Check | Passed | Failed | Unfinished | Needs the user |
+|---|---|---|---|---|
+| Actions run | `success`, `skipped`, `neutral` | `failure`, `timed_out`, `startup_failure`, `cancelled` | Not `completed` | `waiting`, or `action_required` |
+| External check, by `bucket` | `pass`, `skipping` | `fail`, `cancel` | `pending` | none |
+
+Pull request open, or none; the first row that applies decides:
+
+| Checks | Return |
 |---|---|
-| `conclusion` `success`, `skipped`, `neutral` | Passed |
-| `conclusion` `failure`, `timed_out`, `startup_failure`, `cancelled` | Failed |
-| `status` `waiting`, or `conclusion` `action_required` | **`ERROR`** naming the run: only the user can approve it |
+| A run needs the user | `ERROR` naming the run: only the user can approve it. Start no further round, whatever else is unfinished |
+| Still unfinished after 60 minutes | `ERROR` (section 10) |
+| Any failed | `CI_FAILED` |
+| At least one, all passed | `CI_GREEN` |
 
-Every run passed: return `CI_GREEN`.
+Pull request merged or closed:
 
-Any run failed: for each failed run, read its failures and write `<scout>/ci-<id>.md`: the run (name, ID, URL, attempt), the failed jobs and steps, and for each failure the **shortest log excerpt that shows it**, not the whole log. Return `CI_FAILED` with `escalation.details` naming each `ci-<id>.md` file and a one-line cause per run.
+| Checks | Return |
+|---|---|
+| At least one, all passed, and no known check missing | `CI_GREEN` |
+| Anything else, a failed check or a run that needs the user included | `CI_NONE` |
+
+<!-- @spec SPOKE-SCOUT-CI-019 -->
+**`CI_NONE` means there is no verdict to act on.** The user reads your `summary` as the reason, so write one or two complete sentences that make sense alone:
+
+- Pull request merged or closed: say which, and name every missing, unfinished, and failed check and every run that needs the user, or say that no check ran when there is none to name.
+- Otherwise: that no check ran and none is expected, or that none appeared within 5 minutes.
+
+<!-- @spec SPOKE-SCOUT-CI-020, SPOKE-SCOUT-CI-021, SPOKE-SCOUT-CI-022 -->
+**Failure files**, written only when you return `CI_FAILED`:
+
+- Each failed run: read its failures and write `<scout>/ci-<run id>.md` with the run (name, ID, URL, attempt), the failed jobs and steps, and for each failure the **shortest log excerpt that shows it**, not the whole log.
+- Each failed external check: write `<scout>/ci-external-<n>.md` with its name, link, and description, `<n>` counting the failed external checks from 1.
+
+Return `CI_FAILED` with `escalation.details` naming each file and a one-line cause per failed check.
 
 <!-- @spec SPOKE-SCOUT-RERUN-001 -->
 ## 12. Mode `CI_RERUN`
 
-Re-run the failed jobs of every run for `HEAD` whose latest attempt failed (section 11), then watch exactly as `CI_WATCH` does (sections 9–11).
+Re-run the failed jobs of every Actions run for `HEAD` whose latest attempt failed (section 11), then watch exactly as `CI_WATCH` does (sections 9–11). An external check cannot be re-run: one that failed still counts as failed.
