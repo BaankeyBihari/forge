@@ -106,7 +106,7 @@ Read access goes to the scout, write access to the reporter. An adapter's MCP to
 - **Repo-wide knowledge management.** Forge memory is scoped to a workstream and disposed of at closeout. Forge does not promote notes beyond the workstream.
 - **Prompt-behavior evaluation suites.** Correctness of the deterministic scripts is tested; behavioral evals of spoke prompts are out of scope.
 - **Adapters for trackers other than GitHub.** Only the GitHub adapter ships; Jira, other trackers, and MCP-based adapters fit the tracker contract but are not built. Pull requests and CI stay GitHub-only (`gh`).
-- **Bootstrapping linked-intent development.** A repository is planned with LID only when it already has LID structure; otherwise Forge plans with a `PLAN.md`. Adding LID to a repository is the user's job, with their own tools.
+- **Bootstrapping linked-intent development.** A repository is planned with LID only when it already has LID structure; otherwise its spec work, when a change needs any, is a `PLAN.md`. Adding LID to a repository is the user's job, with their own tools.
 - **Autonomous recovery from ambiguous state.** Forge does not guess its way out of drift, dirty trees, or contested locks.
 
 ## Tenets
