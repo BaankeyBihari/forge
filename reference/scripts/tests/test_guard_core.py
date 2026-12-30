@@ -650,6 +650,22 @@ def test_heredoc_body_lines_are_checked(ctx):
     ])
 
 
+# @spec GUARD-CMD-024
+def test_quoted_substitution_heredoc_bodies_do_not_hide_a_push(ctx):
+    commit = 'git commit -m "$(cat <<\'EOF\'\nFix: don\'t drop\nEOF\n)"'
+    assert_blocked(ctx, [
+        commit + ' && git push && gh pr create --body "$(cat <<\'EOF\'\nIt isn\'t done\nEOF\n)"',
+        'git commit -m "$(cat <<\'EOF\'\nFix: a ` drop\nEOF\n)" && git push && '
+        'gh pr create --body "$(cat <<\'EOF\'\nOne ` left\nEOF\n)"',
+    ])
+    assert_allowed(ctx, [commit])
+
+
+# @spec GUARD-CMD-025
+def test_apostrophes_in_quoted_substitution_comments_do_not_hide_a_push(ctx):
+    assert_blocked(ctx, ['x="$(\n# don\'t\nls\n)"; git push; y="$(\n# isn\'t\nls\n)"'])
+
+
 # @spec GUARD-CMD-023
 def test_escaped_quote_does_not_end_a_dollar_quoted_string(ctx):
     assert_blocked(ctx, ["echo $'it\\'s # x'; git push"])
