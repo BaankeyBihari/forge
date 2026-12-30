@@ -75,6 +75,7 @@ It then checks the envelope, collecting every problem:
 | `ERROR`, `CONCERNS`, `TEST_CHANGE_REQUESTED`, `CONTRACT_MISMATCH`, `AUDIT_FAILED`, `TESTS_FAILED`, `CI_FAILED`, `CHANGES_REQUESTED`, `HUMAN_CODE_CHANGE_REQUESTED`, `PUBLISH_REFUSED`, `MERGE_BLOCKED` | `escalation.details`, a non-empty string |
 | `HUMAN_CODE_CHANGE_REQUESTED` | Also `escalation.paths` (list of strings) and `escalation.ranges` (object mapping each path to a list of `[start, end]` line pairs) |
 | `CHANGES_REQUESTED` | Also `escalation.findings`, a non-empty list of `{route_to, detail}` with `route_to` one of `forge-planner`, `forge-qa`, `forge-dev` |
+| `SHAPE_READY` | `spec_needed`, a boolean; `spec_reason`, a non-empty one-line string; `scope.assigned`, a list of path patterns, not empty when `spec_needed` is `false` |
 | `READY_FOR_QA` | `scope.assigned`, a list of path patterns, empty only for a plan that changes plan paths alone |
 | `REPAIR_COMMITTED` from `forge-planner` | `scope.assigned`, when present, a list of path patterns, empty only for a plan that changes plan paths alone |
 | `PARTIAL_REMAINING`, `NOTHING_REMAINING`, and `PASS` in `RECONCILE` | `scope.completed` and `scope.remaining`, lists of path patterns that together equal `scope_manifest.assigned` |

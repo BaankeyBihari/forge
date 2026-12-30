@@ -7,29 +7,47 @@ prefix: SPOKE-PLAN
 
 ## Context and Design Philosophy
 
-`forge-planner` turns the task into the intent every later spoke builds against: in a LID repository, the HLD, LLD, EARS, and edge-audit stages of linked-intent development; in any other repository, a `PLAN.md`. In a build workstream it writes plan paths only (`PLAN.md` at the root and anything under `docs/`), and its last act in every plan is naming the scope: the repository path patterns the change will touch, which the verifier and builders work from.
+`forge-planner` turns the task into the intent every later spoke builds against. A build workstream starts with shaping: the planner reads the task and the code, writes `shape.md` in the workstream's state directory — the approach and the paths it expects to change — and calls whether the change needs spec work. When it does, the planner writes the spec work: in a LID repository, the HLD, LLD, EARS, and edge-audit stages of linked-intent development; in any other repository, a `PLAN.md`. In the repository it writes plan paths only (`PLAN.md` at the root and anything under `docs/`), and its last act in shaping and in every plan is naming the scope: the repository path patterns the change will touch, which the verifier and builders work from.
 
 In an idea or triage workstream the planner studies a change instead of planning it: in mode `propose` it investigates the code without changing the repository and writes a proposal, `proposal.md` in the workstream's state directory. The reporter turns the proposal into a new issue (idea) or a comment on the issue (triage), and promotion makes it the task description of the build workstream that follows.
 
 The planner cannot talk to the user. Every point where linked-intent development would stop for the user's judgment is a Forge pause instead: a stage boundary is `plan_approval` in `strict` cadence, and a reading only the user can choose is `CONCERNS`, which goes through the council to the user. The planner never picks one reading of an ambiguous requirement itself.
 
-Bootstrapping linked-intent development in a repository that has none is not part of Forge. A repository is planned in LID mode only when it already has LID structure (`config.repo_mode`).
+Bootstrapping linked-intent development in a repository that has none is not part of Forge. A repository is planned in LID mode only when it already has LID structure (`config.repo_mode`); otherwise its spec work, when a change needs any, is a `PLAN.md`.
 
 ## Inputs
 
-The invocation's `context_refs` carry `task.md` first when the workstream has one, the scout's directory when the workstream came from an issue, and the council's decision matrix after `CONCERNS`. `notes` holds the user's text after `revise`, the blocked dispatch's `notes` followed by the chosen council option's `delta` after `CONCERNS`, or the review findings in `repair`. The inputs of mode `propose` are listed under *Proposal*.
+The invocation's `context_refs` carry `task.md` first when the workstream has one, the scout's directory when the workstream came from an issue, `shape.md` in every build dispatch after the first shaping, and the council's decision matrix after `CONCERNS`. `notes` holds the user's text after `revise`, the blocked dispatch's `notes` followed by the chosen council option's `delta` after `CONCERNS`, or the review findings in `repair`. The inputs of mode `propose` are listed under *Proposal*.
 
 ## Modes
 
 | Mode | Phase | Does | Returns |
 |---|---|---|---|
+| `shape` | `SHAPE` | Reads the task and the code, writes `shape.md` in the workstream's state directory, and calls whether the change needs spec work | `SHAPE_READY` |
 | `strict` | `PLAN_S1`–`PLAN_S4` | One LID stage, matching the phase: S1 HLD, S2 LLD, S3 EARS specs, S4 edge audit | S1–S3: `STAGE_COMPLETE`; S4: `READY_FOR_QA` |
 | `auto` | `PLAN_S1` onward | Every remaining stage in order, in one dispatch | `READY_FOR_QA` |
 | `naive` | `PLAN` | Writes `PLAN.md` | `READY_FOR_QA` |
 | `repair` | `REPAIR` | Applies review findings routed to the planner (`notes`) | `REPAIR_COMMITTED` |
 | `propose` | `PROPOSE` | Investigates the code read-only and writes `proposal.md` in the workstream's state directory | `PROPOSAL_READY` |
 
-`strict`, `auto`, `naive`, and `propose` may also return `CONCERNS`. `repair` returns only `REPAIR_COMMITTED` or `ERROR`; a repair that reveals a fork returns `ERROR` describing it. The planner never returns `HUMAN_CODE_CHANGE_REQUESTED`: its commits are exempt from the human-code rule.
+`shape`, `strict`, `auto`, `naive`, and `propose` may also return `CONCERNS`. `repair` returns only `REPAIR_COMMITTED` or `ERROR`; a repair that reveals a fork returns `ERROR` describing it. The planner never returns `HUMAN_CODE_CHANGE_REQUESTED`: its commits are exempt from the human-code rule.
+
+### Shaping
+
+Mode `shape` runs in `SHAPE`, the planner's first dispatch in every build workstream. The planner reads the task, the scout's brief when there is one, and the code the change would land in, then writes `shape.md` and returns `SHAPE_READY`. It commits nothing and changes no file in the worktree; besides its envelope and memory entry, its one write is `shape.md` in the workstream's state directory.
+
+**`shape.md`** is Markdown for two readers: the user deciding at the shaping approval, and the planner or dev that builds from it. It holds the approach, the repository path patterns the change is expected to touch, and the spec call with its reason. Every dispatch that returns `SHAPE_READY` writes it whole. When `context_refs` name an earlier `shape.md` (after `revise`), the planner starts from it and changes what `notes` ask for. A dispatch that returns `CONCERNS` or `ERROR` leaves it as it was.
+
+**The spec call.** `SHAPE_READY` carries `spec_needed` (boolean), `spec_reason` (one line, shown to the user at the shaping approval), and `scope.assigned`, the expected path patterns. The criterion depends on `config.repo_mode`:
+
+| Repository | `spec_needed` is `false` when | Otherwise |
+|---|---|---|
+| LID | The change is purely non-logic: typos, comments, formatting | `true`: LID stages 1–4 |
+| Naive | The repository's docs state no spec convention a change of this kind must follow, and the change adds or alters no behavior, however many files it touches (a rename, a mechanical refactor) | `true`: a `PLAN.md` |
+
+In both, the call is `true` whenever an expected path is a test or plan path. A build without spec work runs only `forge-dev`, which writes production paths alone, so a change to tests or docs — a typo in an LLD included — needs a planning or QA pass to land. A change that needs new tests needs spec work, for the same reason. A `false` call therefore always comes with a non-empty `scope.assigned` of production paths.
+
+The router decides the flow from the call and the repository kind (router design, *Shaping and Spec Work*); outside `delivery` the user sees the call and its reason and may reverse it either way. A planner in a later planning phase builds on `shape.md`; its `READY_FOR_QA` scope replaces the shaping's.
 
 ### LID stages
 
@@ -92,6 +110,8 @@ Every planner commit is exempt from the human-code rule (gates design, *Human-au
 
 | Decision | Chosen | Alternatives Considered | Rationale |
 |---|---|---|---|
+| Where the shaping lives | `shape.md` in the workstream's state directory; shaping commits nothing | A shaping commit under `docs/`; the shaping in the envelope's summary | A build without spec work would otherwise carry a planning commit in a repository whose convention has none, and Forge's working files stay out of the repository. A file gives the user and later dispatches the full approach, which a one-paragraph summary cannot hold. |
+| Paths owned by other roles | A test or plan path among the expected paths forces the call to `true` | Let dev write them in a build without spec work; let the shaping dispatch edit docs | Dev never touches tests and the planner writes the repository only in planning dispatches (HLD *Hub and spokes*); keeping both rules means such a change goes through a pass whose role may write it. |
 | User stops | Forge pauses stand in for LID's stops: stage boundaries in `strict`, one plan approval in `auto`, `CONCERNS` for forks | The planner stops LID-style mid-dispatch | A subagent cannot ask the user; the router's pauses are the only path to them. |
 | Spec forks | Always `CONCERNS`, never resolved by the planner | Pick the likelier reading and note it | Only the user holds the intent; a guessed reading reaches tests and code before anyone sees it. |
 | Edge audit | Stage 4, resolutions applied to the specs in the same stage | A separate verifier pass | The planner already holds the context; the verifier's `POST_PLAN` check comes next anyway. |
@@ -107,7 +127,7 @@ Every planner commit is exempt from the human-code rule (gates design, *Human-au
 ## References
 
 - Spokes design (`docs/intent/spokes/`) and protocol design (`spokes/protocol/`).
-- Router design (`docs/intent/router/`) — planning phases, `plan_approval`, `CONCERNS` routing; idea and triage flows, `replan`, `leave_open`, proposal freshness.
+- Router design (`docs/intent/router/`) — shaping and the spec call, planning phases, `plan_approval`, `CONCERNS` routing; idea and triage flows, `replan`, `leave_open`, proposal freshness.
 - Workstream-state design (`docs/intent/workstream-state/`) — `proposal.md` in the state directory; promotion makes it the build workstream's `task.md`.
 - Gates design (`docs/intent/gates/`) — plan path class; planning commits exempt from the human-code check.
 - `linked-intent-dev` skill — the content of each LID stage.

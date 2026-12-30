@@ -69,7 +69,7 @@ Every decision also carries `phase` (the phase after the decision) and `summary`
 | `agent_prefix` | The prefix the harness needs before every Forge agent name: `forge:` for the Claude Code plugin, `""` otherwise |
 | `dispatch_as` | `agent_prefix` followed by `agent`: the name the Hub starts the subagent by |
 | `mode` | The agent's mode for this dispatch (see *Agent modes*) |
-| `stage` | The value the spoke writes into its commits' `Forge-Stage` trailer; omitted for agents that do not commit |
+| `stage` | The value the spoke writes into its commits' `Forge-Stage` trailer; omitted for agents that do not commit and for `forge-planner` in modes `shape` and `propose` |
 | `state_path` | Absolute path of `state.json` (read-only for the spoke) |
 | `base_sha` | `HEAD` at dispatch; the value of the `Forge-Input-SHA` trailer |
 | `assigned_scope` | Repository path patterns, in the gate's glob syntax, the spoke works on: `scope_manifest.remaining` for qa and dev build phases, `scope_manifest.assigned` for the verifier |
@@ -88,7 +88,8 @@ The router reads `agent_prefix` from `forge_install.json` in its own directory, 
 | `status` | One of the statuses the transition table allows for this agent in this phase |
 | `head_sha` | `HEAD` when the spoke finished |
 | `files_touched` | Paths changed by the spoke's commits |
-| `scope` | Optional: `assigned` (planner: the patterns the plan changes), or `completed` and `remaining` (verifier). Every scope list holds repository path patterns in the gate's glob syntax |
+| `scope` | Optional: `assigned` (planner: the patterns the plan changes, or at shaping the patterns the shaping expects the change to touch), or `completed` and `remaining` (verifier). Every scope list holds repository path patterns in the gate's glob syntax |
+| `spec_needed`, `spec_reason` | Planner `SHAPE_READY` only: whether the change needs spec work (boolean), and why, in one line (*Shaping and Spec Work*) |
 | `summary` | One paragraph for the user |
 | `escalation` | Required with a blocker status: `details`; for `HUMAN_CODE_CHANGE_REQUESTED`, also the `paths` and line ranges the spoke needs to change; for `CHANGES_REQUESTED`, also `findings`, a list of `{route_to, detail}` with `route_to` one of `forge-planner`, `forge-qa`, `forge-dev` |
 | `ruling` | Council only: `matrix_ref`, `requires_user`, `panel` (the personas convened), `options` (list of `{label, summary, route_to, delta}`), `recommended` (a label), and `route_to` and `delta` copied from the recommended option; every `route_to` is a list of `forge-planner`, `forge-qa`, `forge-dev` |
@@ -107,7 +108,7 @@ A `result` event is accepted only when all of these hold; otherwise the router r
 - `dispatch_id` and `agent` match `lifecycle.dispatched`.
 - `status` is allowed for that agent in the current phase and mode (*Statuses by mode*, below).
 - `head_sha` is the current `HEAD` or an ancestor of it. Commits after `head_sha` were made by someone else while the spoke ran; they are drift, handled after the envelope is applied.
-- For an agent that does not commit (`forge-verifier`, `forge-reviewer`, `forge-scout`, `forge-council`, `forge-reporter`, `forge-publisher`, and `forge-planner` in mode `propose`), `head_sha` equals the dispatch's `base_sha`.
+- For an agent that does not commit (`forge-verifier`, `forge-reviewer`, `forge-scout`, `forge-council`, `forge-reporter`, `forge-publisher`, and `forge-planner` in modes `shape` and `propose`), `head_sha` equals the dispatch's `base_sha`.
 - For a committing agent, every first-parent commit between `base_sha` and `head_sha` carries `Forge-Agent` equal to the dispatched agent. Any other commit in that range is drift (see *Drift and Dirty Trees*), not an envelope error: the envelope is applied, then the drift is handled.
 
 Once `dispatch_id` and `agent` match, and before the other checks, the router reads the guard record `envelopes/<dispatch_id>.guard.json` beside `state.json` (guard design). When the file is missing, is not a JSON object whose `agents` is a list, or does not list the dispatched agent, the guard did not run for that spoke, and the router returns `stop` with `GUARD_INACTIVE` and changes nothing. The `detail` names the record's path and the known causes: a project-scope install in a `-p` session or in a folder whose workspace trust was not accepted, a managed policy that allows only managed hooks, and no `python3` on `PATH`. The dispatch stays outstanding. Once the guard runs again, the Commander discards the envelope and starts the spoke again with the stored invocation; any commits the unguarded spoke made stay, and the commit gate at `VERIFY_FINAL` checks them like every other Forge commit. An idea or triage workstream never reaches that gate, so there the `detail` also states whether `HEAD` differs from the dispatch's `base_sha` and lists any uncommitted paths; the restarted dispatch then meets the `WORKTREE_MOVED` stop or the `dirty_tree` pause, and a restarted reporter `send` finds an earlier send before sending again (reporter design).
@@ -122,7 +123,8 @@ The router owns these `lifecycle` fields:
 |---|---|
 | `current_phase` | One of the phases below |
 | `pass` | `1` or `2` in a two-pass build; `null` otherwise |
-| `two_pass` | `true` or `false`, set at the first `POST_PLAN` `PASS` from the mode and kept for the rest of the workstream; `null` before that |
+| `two_pass` | `true` or `false`, set at the first `POST_PLAN` `PASS` from the mode, or `false` when the spec call skips spec work, and kept for the rest of the workstream; `null` before that |
+| `spec_work` | Build only: `true` or `false`, the spec call applied after shaping (*Shaping and Spec Work*), kept for the rest of the workstream; `null` before. Only `false` changes routing: `null` and a missing field route as spec work |
 | `next_dispatch` | `{phase, opts}` a mode switch's answer to a pending pause leads to, with the answer's notes and agent mode; the next call without an event dispatches it and clears the field |
 | `dispatched` | `{dispatch_id, agent, mode, base_sha}` while a spoke is out; `null` otherwise. A `PROPOSE` dispatch also carries `proposal_mtime_ns`, the `st_mtime_ns` of `proposal.md` in the workstream's state directory when the stored `PROPOSE` invocation was first dispatched, or `null` when that file was absent; other dispatches omit it |
 | `invoke` | The complete invocation envelope of the latest dispatch, so a re-derived dispatch carries the same notes and context files |
@@ -147,18 +149,45 @@ It also writes `anchors` (except `stale_shas`), `scope_manifest`, `blockers`, `c
 
 | Mode | Planner mode | Plan approval | Build flow | Edit windows | Council rulings with `requires_user` `false` |
 |---|---|---|---|---|---|
-| `delivery` | `auto` | None | Single pass | None | Applied without asking |
-| `collab-plan` | `strict` | After every stage | Single pass | None | Signed off by the user |
-| `collab-qa` | `auto` | Once, on the finished plan | Single pass | After `POST_QA` | Signed off by the user |
-| `collab-dev` | `auto` | Once, on the finished plan | Single pass | After `DEV_FULL` | Signed off by the user |
-| `collab-code` | `auto` | Once, on the finished plan | Two-pass | After `QA_SKEL`, `DEV_STUB`, and `POST_QA` | Signed off by the user |
-| `collab` | `strict` | After every stage | Two-pass | After `QA_SKEL`, `DEV_STUB`, and `POST_QA` | Signed off by the user |
+| `delivery` | `auto` | None; the planner's spec call stands | Single pass | None | Applied without asking |
+| `collab-plan` | `strict` | After shaping and after every stage | Single pass | None | Signed off by the user |
+| `collab-qa` | `auto` | After shaping, then once on the finished plan | Single pass | After `POST_QA` | Signed off by the user |
+| `collab-dev` | `auto` | After shaping, then once on the finished plan | Single pass | After `DEV_FULL` | Signed off by the user |
+| `collab-code` | `auto` | After shaping, then once on the finished plan | Two-pass | After `QA_SKEL`, `DEV_STUB`, and `POST_QA` | Signed off by the user |
+| `collab` | `strict` | After shaping and after every stage | Two-pass | After `QA_SKEL`, `DEV_STUB`, and `POST_QA` | Signed off by the user |
 
-A workstream whose `config` has no `mode` is routed as `collab`. In a naive repository the planner mode is always `naive`; plan approval follows the table. The planner mode of a planning dispatch comes from the current mode, so after a switch planning continues from the next stage in the new mode's planner mode (an `auto` planner may start at any stage and chains to the end); a `revise` re-dispatch keeps the planner mode of the dispatch it replaces. **Single pass** is `QA_FULL` → `POST_QA` → `DEV_FULL`. **Two-pass** adds a first pass of QA skeletons and dev stubs, with the verifier recomputing remaining scope before each QA and dev phase. The build flow is chosen once, at the first `POST_PLAN` `PASS`, and recorded in `lifecycle.two_pass`; re-entering `POST_PLAN` keeps it. Switching mode afterwards changes only which edit windows and approvals still come. Statuses are checked against the agent mode recorded on the dispatch that returns them (`lifecycle.dispatched.mode`), so a dispatch made before a switch is never rejected for it; the transition is then decided with the current workstream mode.
+A workstream whose `config` has no `mode` is routed as `collab`. In a naive repository the planner mode is always `naive`; plan approval follows the table. The planner mode of a planning dispatch comes from the current mode, so after a switch planning continues from the next stage in the new mode's planner mode (an `auto` planner may start at any stage and chains to the end); a `revise` re-dispatch keeps the planner mode of the dispatch it replaces. **Single pass** is `QA_FULL` → `POST_QA` → `DEV_FULL`. **Two-pass** adds a first pass of QA skeletons and dev stubs, with the verifier recomputing remaining scope before each QA and dev phase. The build flow is chosen once, at the first `POST_PLAN` `PASS`, and recorded in `lifecycle.two_pass`; re-entering `POST_PLAN` keeps it. A build without spec work is `DEV_FULL` alone whatever the mode (*Shaping and Spec Work*), so only the modes' edit window after `DEV_FULL` applies to it. Switching mode afterwards changes only which edit windows and approvals still come. Statuses are checked against the agent mode recorded on the dispatch that returns them (`lifecycle.dispatched.mode`), so a dispatch made before a switch is never rejected for it; the transition is then decided with the current workstream mode.
 
-A switch made while a pacing pause is pending answers that pause when the new mode would not have made it: a `plan_approval` raised after a stage (`STAGE_COMPLETE`) is answered `approve` when the new mode does not stop after every stage, a `plan_approval` on the finished plan is answered `approve` when the new mode is `delivery`, an `edit_window` is answered `continue` when the new mode has no edit window after the phase that raised it, and a switch to `delivery` applies a pending `council_signoff` ruling that `delivery` would have applied without asking. A stored `config.mode` that is not one of the six names stops the router with `STATE_INVALID`. The answer has the same effect as the user's, without dispatching; the Hub's next call dispatches. Every other pause stays until the user answers it.
+A switch made while a pacing pause is pending answers that pause when the new mode would not have made it: a `plan_approval` raised after a stage (`STAGE_COMPLETE`) is answered `approve` when the new mode does not stop after every stage, a `plan_approval` on the shaping or on the finished plan is answered `approve` when the new mode is `delivery` (at shaping, with no `option`, so the planner's spec call stands), an `edit_window` is answered `continue` when the new mode has no edit window after the phase that raised it, and a switch to `delivery` applies a pending `council_signoff` ruling that `delivery` would have applied without asking. A stored `config.mode` that is not one of the six names stops the router with `STATE_INVALID`. The answer has the same effect as the user's, without dispatching; the Hub's next call dispatches. Every other pause stays until the user answers it.
 
 Every mode keeps the pauses that guard against harm rather than pace the work: `publish_approval`, `manual_merge`, `human_code_approval`, `findings_signoff`, `dirty_tree`, `attempt_limit`, `ci_none`, `report_approval`, `promotion`, `council_signoff` for `CONCERNS` and for rulings that need the user, and every stop.
+
+## Shaping and Spec Work
+
+Every build workstream plans in two steps: `SHAPE`, where the planner decides whether the change needs spec work, then spec work only when it does. The repository kind is `config.repo_mode`, which `resolve_state.py new` sets from `detect_repo_mode()`; the planner applies the matching criterion (planner design, *Shaping*) and returns its call, and the router turns the call into the flow.
+
+**The shaping dispatch.** `SHAPE` dispatches `forge-planner` in mode `shape`. The planner writes `shape.md` in the workstream's state directory and commits nothing. A `SHAPE_READY` envelope is accepted only when, besides the general checks, all of these hold; otherwise `ENVELOPE_INVALID` and nothing changes:
+
+- `shape.md` exists in the workstream's state directory and is not empty.
+- `spec_needed` is a boolean and `spec_reason` a non-empty string of one line.
+- `scope.assigned` is a list of path patterns, not empty when `spec_needed` is `false`.
+- `files_touched` is empty.
+
+Applying it records `scope.assigned` in `scope_manifest.assigned`. A later `READY_FOR_QA` replaces it with the plan's own scope.
+
+**The shaping approval.** In `delivery` the router applies the planner's call at once. In every other mode it pauses `plan_approval` with payload `{shape: true, spec_needed, spec_reason}`, `shape.md` in `context_refs`, and a question stating the call, its reason, and which spec work the call means in this repository (LID stages 1–4, or a `PLAN.md`). The options are `approve` and `revise`:
+
+- `approve` applies the call. Its optional `option` sets the call instead: `spec` for spec work, `skip` for none, whatever the planner said; with no `option` the planner's call stands. Any other `option` is `EVENT_INVALID`, and so is `skip` while `scope_manifest.assigned` is empty, because a build without spec work runs only `forge-dev`, which needs production paths to change.
+- `revise` re-dispatches `SHAPE` in mode `shape` with the user's `notes` and `shape.md` added to `context_refs`.
+
+**Applying the call** sets `lifecycle.spec_work`, once, and the mode switches that follow do not change it:
+
+- Spec work (`true`): the first planning phase, `PLAN_S1` in a LID repository and `PLAN` in a naive one. Planning, plan approval, and the build run as the rest of this design describes.
+- No spec work (`false`): `plan_base_sha = HEAD`, `scope_manifest.remaining = assigned`, `completed = []`, `two_pass = false`, and `DEV_FULL`. There is no `POST_PLAN`, `QA_FULL`, or `POST_QA` and no plan approval beyond the shaping; `DEV_FULL` runs against the existing tests, and its edit window (`collab-dev`) still applies.
+
+**Context.** Every `forge-planner` dispatch after the first `SHAPE_READY` of a build — planning phases, `SHAPE` re-dispatches, and planner repairs — lists `shape.md` once in `context_refs`, after `task.md`. In a build without spec work, where no `plan_input` exists, every `forge-dev` dispatch lists `task.md`, when present, and `shape.md` instead, since they are dev's only account of the change.
+
+A dispatch interrupted during shaping is re-derived like any other (*Invocation*), and the re-dispatched planner writes `shape.md` whole. A pending shaping approval is returned again until answered.
 
 ## Phases
 
@@ -167,15 +196,16 @@ Every mode keeps the pauses that guard against harm rather than pace the work: `
 | `INIT` | all | — (awaits `start`) |
 | `RECON` | build, triage, idea | `forge-scout` `PRE_PLAN` (build), `TRIAGE` (triage), or `IDEA` (idea) |
 | `PROPOSE` | idea, triage | `forge-planner` `propose` |
-| `PLAN_S1` … `PLAN_S4` | build, LID repo | `forge-planner` `strict` or `auto`, by mode |
-| `PLAN` | build, naive repo | `forge-planner` `naive` |
-| `POST_PLAN` | build | `forge-verifier` `POST_PLAN` |
+| `SHAPE` | build | `forge-planner` `shape` |
+| `PLAN_S1` … `PLAN_S4` | build, LID repo, spec work | `forge-planner` `strict` or `auto`, by mode |
+| `PLAN` | build, naive repo, spec work | `forge-planner` `naive` |
+| `POST_PLAN` | build, spec work | `forge-verifier` `POST_PLAN` |
 | `PRE_QA` | build, two-pass | `forge-verifier` `PRE_QA` |
 | `QA_SKEL` | build, two-pass, pass 1 | `forge-qa` `skeleton` |
 | `PRE_DEV` | build, two-pass | `forge-verifier` `PRE_DEV` |
 | `DEV_STUB` | build, two-pass, pass 1 | `forge-dev` `stub` |
-| `QA_FULL` | build | `forge-qa` `full` |
-| `POST_QA` | build | `forge-verifier` `POST_QA` |
+| `QA_FULL` | build, spec work | `forge-qa` `full` |
+| `POST_QA` | build, spec work | `forge-verifier` `POST_QA` |
 | `DEV_FULL` | build | `forge-dev` `full` |
 | `VERIFY_FINAL` | build | `forge-verifier` `VERIFY_FINAL` |
 | `REVIEW_INTERNAL` | build | `forge-reviewer` `internal` |
@@ -197,11 +227,12 @@ A row applies when the current phase and the accepted envelope status match. Pau
 
 | Phase | Status | Next |
 |---|---|---|
-| `INIT` | `start` event | `RECON` if `identity.issue` is set; else the first planning phase (`PLAN_S1` for LID, `PLAN` for naive) |
-| `RECON` | `OK` | First planning phase; the workstream's `scout/` directory, which holds the scout's brief, joins the planner's `context_refs` |
+| `INIT` | `start` event | `RECON` if `identity.issue` is set; else `SHAPE` |
+| `RECON` | `OK` | `SHAPE`; the workstream's `scout/` directory, which holds the scout's brief, joins the planner's `context_refs` |
+| `SHAPE` | `SHAPE_READY` | Record `scope_manifest.assigned`. `delivery`: apply the planner's call. Any other mode: pause `plan_approval` → `approve` (optional `option` `spec` or `skip`): apply the call; `revise`: re-dispatch `SHAPE` with `notes` (*Shaping and Spec Work*) |
 | `PLAN_Sn` | `STAGE_COMPLETE` | Mode with approval after every stage: pause `plan_approval` → `approve`: `PLAN_S(n+1)`; `revise`: re-dispatch `PLAN_Sn` with `notes`. Any other mode: `PLAN_S(n+1)` |
 | `PLAN_Sn` / `PLAN` | `READY_FOR_QA` | Record `scope_manifest.assigned` (empty when the plan changes only plan paths) and `plan_input`. Mode with a plan approval: pause `plan_approval` → `approve`: set `plan_base_sha = HEAD`, `scope_manifest.remaining = assigned`, `completed = []`, go to `POST_PLAN`; `revise`: re-dispatch the current planning phase with `notes`. `delivery`: the same as `approve`, without pausing |
-| `PLAN_Sn` / `PLAN` | `CONCERNS` | Blocker `CONCERNS` |
+| `SHAPE` / `PLAN_Sn` / `PLAN` | `CONCERNS` | Blocker `CONCERNS` |
 | `POST_PLAN` | `PASS` | `scope_manifest.assigned` empty: `VERIFY_FINAL`. Otherwise two-pass: `pass = 1`, `PRE_QA`; single pass: `QA_FULL` |
 | `POST_PLAN` | `AUDIT_FAILED` | Blocker `AUDIT_FAILED` |
 | `PRE_QA` | `PARTIAL_REMAINING` | Record scope; pass 1: `QA_SKEL`; pass 2: `QA_FULL` |
@@ -236,7 +267,7 @@ A row applies when the current phase and the accepted envelope status match. Pau
 
 In the build and PR review flows, every `REPORT` dispatch carries exactly one `context_refs` entry, `report_input`: the publisher's `PUBLISHED` envelope, the reviewer's `PR_REVIEW_READY` envelope, or the reporter's own latest `REPORT_DRAFTED` envelope when it sends or revises that draft. The reporter sends exactly the draft the user saw.
 
-Every `forge-dev` dispatch — `DEV_STUB`, `DEV_FULL`, and every dev repair — lists `plan_input`, when set, once in `context_refs`. That envelope's summary names the edits the plan makes that no test checks — an `@spec` tag, a comment, prose in a profile or skill reference (planner design, *Scope*) — and the envelope is the only place they are written down, so dev reads the plan's full edit list and not only what the failing tests demand. A dev that still skips one is caught at `VERIFY_FINAL`, where an assigned pattern no commit touched fails the audit (verifier design). The dev repair that failure queues reads the same list, so the repairing dev learns which edit the plan asked for at that pattern, not only the pattern's name.
+Every `forge-dev` dispatch — `DEV_STUB`, `DEV_FULL`, and every dev repair — lists `plan_input`, when set, once in `context_refs` (in a build without spec work, `task.md` and `shape.md` instead: *Shaping and Spec Work*). That envelope's summary names the edits the plan makes that no test checks — an `@spec` tag, a comment, prose in a profile or skill reference (planner design, *Scope*) — and the envelope is the only place they are written down, so dev reads the plan's full edit list and not only what the failing tests demand. A dev that still skips one is caught at `VERIFY_FINAL`, where an assigned pattern no commit touched fails the audit (verifier design). The dev repair that failure queues reads the same list, so the repairing dev learns which edit the plan asked for at that pattern, not only the pattern's name.
 
 A `push` publish creates or updates the pull request before CI is watched, because many repositories run CI only on pull requests. Forge never merges into the base branch itself. The `merge` target only confirms the merge is possible and hands it to the user; once the branch is merged there is no remote branch for CI or a pull request, so the workstream closes. After a `MERGE_BLOCKED` stop, the user typically merges `main` into the branch; the next call sees that as drift and the branch goes back through verification and review before publishing again.
 
@@ -312,7 +343,7 @@ A blocker status appends `{id, kind, agent, phase, details, context_refs, notes}
 
 | Kind | Raised by | Council panel | User sign-off | After approval |
 |---|---|---|---|---|
-| `CONCERNS` | planner, in a planning phase or `PROPOSE` | `pm`, `architect`, `critic` | Always | Re-dispatch the blocked planning phase (or `PROPOSE`) with the ruling's matrix in `context_refs` and the blocked dispatch's notes followed by the chosen option's `delta` in `notes` |
+| `CONCERNS` | planner, in `SHAPE`, a planning phase, or `PROPOSE` | `pm`, `architect`, `critic` | Always | Re-dispatch the blocked phase (`SHAPE`, the planning phase, or `PROPOSE`) with the ruling's matrix in `context_refs` and the blocked dispatch's notes followed by the chosen option's `delta` in `notes` |
 | `TEST_CHANGE_REQUESTED`, `CONTRACT_MISMATCH` | dev, or qa for `CONTRACT_MISMATCH` | `senior-dev`, `architect` | Unless auto-resolve applies | Queue the ruling's `route_to` agents with its delta; resume the blocked phase. An empty `route_to` resolves the blocker and runs the blocked phase again (in `REPAIR`, the interrupted item, with the delta added to its notes) with the blocked dispatch's notes followed by the delta in `notes` |
 | `AUDIT_FAILED` | verifier | `architect`, `senior-dev` | Unless auto-resolve applies | Queue the ruling's `route_to` agents with its delta; resume the failed verifier phase |
 | `TESTS_FAILED` | verifier, in `VERIFY_FINAL` only | `debugger`, `senior-dev` | Unless auto-resolve applies | Queue the ruling's `route_to` agents with its delta; resume `VERIFY_FINAL` |
@@ -323,7 +354,7 @@ A blocker status appends `{id, kind, agent, phase, details, context_refs, notes}
 
 Before dispatching the council, the router writes the blocker to `council/<blocker id>.json` in the workstream's state directory and puts that file first in `context_refs`, followed by the `context_refs` of the dispatch that raised the blocker. The returned ruling is stored on the blocker as `ruling`, so a `council_signoff` answered in a later session applies exactly the ruling the user was shown. A ruling for `AUDIT_FAILED` or `TESTS_FAILED` with an empty `route_to` needs no repair: the blocker is resolved and the failed phase runs again. The applied option's `route_to` limits which agents the queue may contain; a ruling whose top-level or option `route_to` names an agent outside `forge-planner`, `forge-qa`, `forge-dev` is an envelope error.
 
-Whenever a ruling runs the blocked dispatch again — the planning phase or `PROPOSE` after `CONCERNS` (approved or left open), or the blocked phase after an empty `route_to` for `TEST_CHANGE_REQUESTED` or `CONTRACT_MISMATCH` — its `notes` are the blocker's `notes` followed by the ruling's text, each on its own line and each left out when empty, and `null` when both are. What the user asked of the blocked dispatch therefore survives the fork, and the ruling's text reads as a change to it. An empty `delta` adds no line; the planner then applies the chosen option as the matrix describes it (planner design, *After a council ruling*).
+Whenever a ruling runs the blocked dispatch again — `SHAPE`, the planning phase, or `PROPOSE` after `CONCERNS` (approved or left open), or the blocked phase after an empty `route_to` for `TEST_CHANGE_REQUESTED` or `CONTRACT_MISMATCH` — its `notes` are the blocker's `notes` followed by the ruling's text, each on its own line and each left out when empty, and `null` when both are. What the user asked of the blocked dispatch therefore survives the fork, and the ruling's text reads as a change to it. An empty `delta` adds no line; the planner then applies the chosen option as the matrix describes it (planner design, *After a council ruling*).
 
 Resolving a blocker removes it from `blockers`. Each repair-queue item names its blocker in `blocker_id` and carries the applied option's `delta` as `notes` and the ruling's matrix followed by the blocked dispatch's `context_refs` as `context_refs`; a `forge-dev` item is dispatched with `plan_input` added (*Transition Table — Build Flow*), since a blocked verifier or reviewer dispatch never read it. When an item completes and no remaining item names the same blocker, that blocker is removed, so a blocker raised during a repair is removed when its own repairs finish, not with the outer one.
 
@@ -361,6 +392,7 @@ Besides `ERROR`, which every dispatch may return, the router accepts exactly the
 |---|---|
 | `RECON`, `PR_FETCH` | `OK` |
 | `PROPOSE` | `PROPOSAL_READY`, `CONCERNS` |
+| `SHAPE` | `SHAPE_READY`, `CONCERNS` |
 | `PLAN_S1`–`PLAN_S4` | `STAGE_COMPLETE`, `READY_FOR_QA`, `CONCERNS` |
 | `PLAN` | `READY_FOR_QA`, `CONCERNS` |
 | `POST_PLAN`, `POST_QA` | `PASS`, `AUDIT_FAILED` |
@@ -404,7 +436,7 @@ When the workstream directory holds `task.md` (the user's task description, writ
 
 | Agent | Modes |
 |---|---|
-| `forge-planner` | `strict`, `auto`, `naive`, `repair`, `propose` |
+| `forge-planner` | `shape`, `strict`, `auto`, `naive`, `repair`, `propose` |
 | `forge-qa` | `skeleton`, `full`, `repair` |
 | `forge-dev` | `stub`, `full`, `repair` |
 | `forge-verifier` | `POST_PLAN`, `PRE_QA`, `PRE_DEV`, `POST_QA`, `VERIFY_FINAL`, `RECONCILE` |
@@ -420,9 +452,16 @@ When the workstream directory holds `task.md` (the user's task description, writ
 |---|---|---|---|
 | Router reads repository condition itself | Imports the wake logic and runs it on every call | Hub passes a wake report in | One call per step for the Hub, and the router can never act on a stale report. |
 | Re-derivable decisions | No-event calls return the pending pause or the outstanding dispatch | Hub remembers what it was doing | The Hub's memory does not survive a session; state does. |
-| Plan approval | Every mode but `delivery` pauses at least once on the finished plan, before any test or code | No pause until review in every mode | Planning output decides everything downstream; one approval is cheap compared with rebuilding against a wrong plan. `delivery` is for a user who hands the change over and approves only its publishing. |
+| Plan approval | Every mode but `delivery` pauses before any test or code: at shaping, and with spec work also on the finished plan | No pause until review in every mode | Planning output decides everything downstream; one approval is cheap compared with rebuilding against a wrong plan. `delivery` is for a user who hands the change over and approves only its publishing. |
 | Pacing | One `config.mode`, read at each decision | Separate `plan_mode`, `collaborative`, and `council_auto_resolve` settings | The user picks and switches one name; every pause is derived from it, so no stored combination falls outside the six modes. |
 | Build flow after a mode switch | Fixed at `POST_PLAN`; only edit windows and approvals follow the new mode | Re-derived at each phase | Switching mid-pass from two-pass to single pass would strand skeletons and stubs without their full counterparts; keeping the flow and dropping its pauses finishes the work cleanly. |
+| Shaping approval | `plan_approval`, with `shape: true` in its payload and an `option` on `approve` that sets the spec call | A pause kind of its own; separate decisions for each call | The question is the same as at every plan approval — accept the planning output or revise it — so the Commander's handling and the mode-switch rule for `plan_approval` carry over; an `option` on `approve` already carries a choice at `publish_approval`. A new kind would repeat both for one extra choice. |
+| Repository kind for the spec call | `config.repo_mode`, set from `detect_repo_mode()` when the workstream is created | Call `detect_repo_mode()` on the worktree when `SHAPE_READY` arrives | The planner's criterion and the router's choice of planning phase already read `config.repo_mode`; detecting again could disagree with both partway through a workstream. |
+| Build without spec work | Straight to `DEV_FULL` after the shaping approval, with `plan_base_sha` set there and the shaping's scope as the build's scope | Through `POST_PLAN`; through `QA_FULL` with nothing to write | `POST_PLAN` audits specs or a `PLAN.md`, and none exist. Setting the plan anchors at the shaping approval lets `VERIFY_FINAL`'s untouched-pattern check, the scope facts, and the commit gate work unchanged. |
+| Spec call after a mode switch | Fixed once applied | Re-decided by the new mode | The planning phases have run or been skipped by then; only a re-shaped workstream could change the call, and the user can drop and restart instead. |
+| `skip` with an empty scope | `EVENT_INVALID`; a planner `SHAPE_READY` with `spec_needed` `false` and an empty scope is `ENVELOPE_INVALID` | Let `DEV_FULL` run with no scope | A change with no production path to edit is a docs or test change, which only the planner or QA may write; a dev pass would find nothing it may change. |
+| `shape.md` freshness | Exists and not empty | The `st_mtime_ns` comparison `PROPOSAL_READY` uses | The call the user approves travels in the envelope, not in `shape.md`, and an initial shaping has no earlier file. Accepted risk: after `revise` or an interrupted dispatch, a planner that returns without rewriting `shape.md` shows the user the earlier approach at the approval. |
+| Repairs in a build without spec work | Routed as in any build: a council ruling may queue `forge-qa` | Forbid `forge-qa` repairs there | A change can break an existing test the user wants adjusted; the ruling still passes through the user outside `delivery`. Writing new tests for new behavior is what spec work is for, and the planner's criterion sends such changes there. |
 | Kill switch | Checked by the router before anything else | Checked by the Hub before each router call | A script check cannot be skipped or mistyped, and it needs no shell command the harness may refuse in a worktree session. The guard still blocks every spoke tool call. |
 | Reviewer findings | Routed straight to repairs; council not involved | Council (`senior-dev`, `critic`) triages findings first | Review findings are already specific and tagged with an owner; a council round adds cost without new information. A finding for the planner still needs the user's sign-off. |
 | Publish approval | Always paused for the user, who chooses `push` or `merge` | Publish automatically after review | Pushing and merging are outward-facing and hard to undo. |

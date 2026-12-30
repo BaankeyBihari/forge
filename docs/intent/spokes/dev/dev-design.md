@@ -21,6 +21,8 @@ prefix: SPOKE-DEV
 
 **Tests in scope** are the test files matching `assigned_scope` and the tests citing a workstream spec whose behavior the plan places in those patterns.
 
+**A build without spec work** (router design, *Shaping and Spec Work*) has no specs, no plan, and no new tests: `full` works from `task.md` and `shape.md` in `context_refs`, changes the production paths of `assigned_scope`, and runs the whole test suite in place of tests in scope, so the change leaves the existing tests passing.
+
 ### Implementation
 
 - In a LID repository, code carries `@spec` annotations at the entry point of each specified behavior.
