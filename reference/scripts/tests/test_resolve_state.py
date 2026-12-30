@@ -1965,3 +1965,9 @@ def test_ws_promote_014_promote_object_missing_or_empty_issue_or_proposal_return
 def test_ws_promote_015_promote_non_object_lifecycle_promote_returns_state_invalid_naming_lifecycle_promote(source, value):
     set_promote(source, value)
     assert_invalid_promote_changes_nothing(source, ["lifecycle.promote"])
+
+
+# @spec WS-NEW-019
+@pytest.mark.skip(reason="skeleton")
+def test_ws_new_019_new_creates_the_spec_writer_memory_partition():
+    pass

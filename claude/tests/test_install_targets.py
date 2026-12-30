@@ -781,3 +781,9 @@ def test_reinstall_keeps_recorded_settings_created(install, home):
     ok(install())
     ok(install())
     assert entry(home, global_config(home))["settings_created"] is True
+
+
+# @spec INST-MODEL-004
+@pytest.mark.skip(reason="skeleton")
+def test_inst_model_004_presets_give_spec_writer_the_planner_model():
+    pass

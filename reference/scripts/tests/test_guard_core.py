@@ -900,3 +900,33 @@ def test_duplicates_before_write_check(ctx):
 def test_other_tools_pass_after_early_checks(ctx):
     for tool in ["Read", "Grep", "Glob", "WebFetch"]:
         assert ctx("forge-council-critic", tool_name=tool)["allow"] is True
+
+
+# @spec GUARD-WRITE-002
+@pytest.mark.skip(reason="skeleton")
+def test_guard_write_002_worktree_write_is_allowed_only_to_the_path_class_owner():
+    pass
+
+
+# @spec GUARD-WRITE-004
+@pytest.mark.skip(reason="skeleton")
+def test_guard_write_004_memory_partition_write_is_allowed_only_to_its_owner():
+    pass
+
+
+# @spec GUARD-WRITE-012
+@pytest.mark.skip(reason="skeleton")
+def test_guard_write_012_shape_md_write_is_allowed_only_to_dispatched_planner_in_shape_or_repair():
+    pass
+
+
+# @spec GUARD-WRITE-007
+@pytest.mark.skip(reason="skeleton")
+def test_guard_write_007_uncovered_write_target_is_boundary_violation():
+    pass
+
+
+# @spec GUARD-CMD-004
+@pytest.mark.skip(reason="skeleton")
+def test_guard_cmd_004_git_commit_outside_the_builders_or_with_amend_is_blocked():
+    pass

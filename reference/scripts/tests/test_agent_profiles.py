@@ -119,3 +119,15 @@ def test_spoke_body_names_agent_and_forge_spoke(name):
     _, body = profile(name)
     assert name in body
     assert "forge-spoke" in body
+
+
+# @spec SPOKE-PROTO-PROF-001
+@pytest.mark.skip(reason="skeleton")
+def test_spoke_proto_prof_001_planner_profile_preloads_no_linked_intent_dev():
+    pass
+
+
+# @spec SPOKE-PROTO-PROF-011
+@pytest.mark.skip(reason="skeleton")
+def test_spoke_proto_prof_011_spec_writer_profile_sets_model_tools_and_skills():
+    pass

@@ -786,3 +786,39 @@ def test_runs_with_only_git_on_path(repo, base, tmp_path):
     res = run_script("verify_gate.py", "check-commits", "--range", f"{base}..HEAD", "--state", state,
                      cwd=repo, env={"PATH": str(bindir)})
     assert res.returncode == 1 and "HUMAN_CODE_MODIFIED" in kinds(res)
+
+
+# @spec GATE-TRL-002
+@pytest.mark.skip(reason="skeleton")
+def test_gate_trl_002_forge_agent_outside_spec_writer_qa_dev_is_trailer_invalid():
+    pass
+
+
+# @spec GATE-TRL-003
+@pytest.mark.skip(reason="skeleton")
+def test_gate_trl_003_forge_stage_outside_the_agents_stages_is_trailer_invalid():
+    pass
+
+
+# @spec GATE-TRL-004
+@pytest.mark.skip(reason="skeleton")
+def test_gate_trl_004_forge_mode_outside_the_agents_modes_is_trailer_invalid():
+    pass
+
+
+# @spec GATE-BND-002
+@pytest.mark.skip(reason="skeleton")
+def test_gate_bnd_002_change_outside_the_agents_path_class_is_boundary_violation():
+    pass
+
+
+# @spec GATE-HUM-010
+@pytest.mark.skip(reason="skeleton")
+def test_gate_hum_010_spec_writer_commit_skips_human_line_checks_only():
+    pass
+
+
+# @spec GATE-QRY-002
+@pytest.mark.skip(reason="skeleton")
+def test_gate_qry_002_human_lines_returns_no_ranges_for_spec_writer():
+    pass

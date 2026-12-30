@@ -318,3 +318,9 @@ def test_worktree_missing(ws, tmp_path):
     write_state(ws["state_path"], state)
     res = load(ws, "hub")
     assert res.json["status"] == "WORKTREE_MISSING" and str(tmp_path / "gone") in json.dumps(res.json)
+
+
+# @spec MEM-LOAD-001
+@pytest.mark.skip(reason="skeleton")
+def test_mem_load_001_load_gives_spec_writer_its_partition_then_shared():
+    pass

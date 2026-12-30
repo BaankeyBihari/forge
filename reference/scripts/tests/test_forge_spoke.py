@@ -1406,3 +1406,69 @@ def test_scope_changes_no_file(ws, scoped):
     before = snapshot(ws)
     ws.report("scope")
     assert snapshot(ws) == before
+
+
+# @spec SPOKE-PROTO-COMMIT-001
+@pytest.mark.skip(reason="skeleton")
+def test_spoke_proto_commit_001_commit_appends_trailers_for_spec_writer_qa_and_dev():
+    pass
+
+
+# @spec SPOKE-PROTO-COMMIT-002
+@pytest.mark.skip(reason="skeleton")
+def test_spoke_proto_commit_002_commit_by_a_non_builder_is_not_a_builder():
+    pass
+
+
+# @spec SPOKE-PROTO-COMMIT-005
+@pytest.mark.skip(reason="skeleton")
+def test_spoke_proto_commit_005_stage_option_is_only_for_multi_stage_spec_writer_dispatches():
+    pass
+
+
+# @spec SPOKE-PROTO-MARK-006
+@pytest.mark.skip(reason="skeleton")
+def test_spoke_proto_mark_006_commit_changes_no_marker_for_spec_writer_skeleton_stub_or_non_lid():
+    pass
+
+
+# @spec SPOKE-PROTO-FIN-003
+@pytest.mark.skip(reason="skeleton")
+def test_spoke_proto_fin_003_finish_sets_head_sha_to_head_for_builders_else_base_sha():
+    pass
+
+
+# @spec SPOKE-PROTO-FIN-007
+@pytest.mark.skip(reason="skeleton")
+def test_spoke_proto_fin_007_finish_reports_dirty_worktree_of_a_builder():
+    pass
+
+
+# @spec SPOKE-PROTO-FIN-011
+@pytest.mark.skip(reason="skeleton")
+def test_spoke_proto_fin_011_finish_reports_bad_review_findings():
+    pass
+
+
+# @spec SPOKE-PROTO-FIN-012
+@pytest.mark.skip(reason="skeleton")
+def test_spoke_proto_fin_012_finish_reports_non_list_scope_of_ready_for_qa_or_repair():
+    pass
+
+
+# @spec SPOKE-PROTO-FIN-022
+@pytest.mark.skip(reason="skeleton")
+def test_spoke_proto_fin_022_finish_reports_a_planner_repair_scope_that_is_not_allowed():
+    pass
+
+
+# @spec SPOKE-PROTO-FIN-021
+@pytest.mark.skip(reason="skeleton")
+def test_spoke_proto_fin_021_finish_reports_a_bad_shape_ready_envelope():
+    pass
+
+
+# @spec SPOKE-PROTO-FIN-014
+@pytest.mark.skip(reason="skeleton")
+def test_spoke_proto_fin_014_finish_reports_an_incomplete_council_ruling():
+    pass

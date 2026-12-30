@@ -3137,3 +3137,267 @@ def test_blk_027_leave_open_keeps_blocked_notes_before_instruction(study):
     notes = study.user("leave_open", notes="keep both designs")["invoke"]["notes"]
     assert notes.startswith("the original ask\n") and notes.endswith("\nkeep both designs")
     assert "recommend" in notes.lower()
+
+
+# @spec ROUTE-MODE-011
+@pytest.mark.skip(reason="skeleton")
+def test_route_mode_011_delivery_mode_answers_shaping_approval_without_option():
+    pass
+
+
+# @spec ROUTE-MODE-006
+@pytest.mark.skip(reason="skeleton")
+def test_route_mode_006_mode_answer_of_shaping_approval_dispatches_on_the_next_call():
+    pass
+
+
+# @spec ROUTE-DISP-002
+@pytest.mark.skip(reason="skeleton")
+def test_route_disp_002_invocation_carries_stage_for_spec_writer_qa_and_dev():
+    pass
+
+
+# @spec ROUTE-DISP-009
+@pytest.mark.skip(reason="skeleton")
+def test_route_disp_009_task_md_is_first_in_context_refs_of_its_readers():
+    pass
+
+
+# @spec ROUTE-ENV-014
+@pytest.mark.skip(reason="skeleton")
+def test_route_env_014_each_phase_accepts_only_its_statuses():
+    pass
+
+
+# @spec ROUTE-ENV-012
+@pytest.mark.skip(reason="skeleton")
+def test_route_env_012_status_not_allowed_for_the_dispatch_mode_or_agent_is_refused():
+    pass
+
+
+# @spec ROUTE-ENV-004
+@pytest.mark.skip(reason="skeleton")
+def test_route_env_004_non_builder_result_with_other_head_sha_is_envelope_invalid():
+    pass
+
+
+# @spec ROUTE-ENV-005
+@pytest.mark.skip(reason="skeleton")
+def test_route_env_005_council_route_to_unknown_agent_is_envelope_invalid():
+    pass
+
+
+# @spec ROUTE-ENV-007
+@pytest.mark.skip(reason="skeleton")
+def test_route_env_007_builder_result_sets_last_known_head_sha():
+    pass
+
+
+# @spec ROUTE-BUILD-001
+@pytest.mark.skip(reason="skeleton")
+def test_route_build_001_build_start_goes_to_recon_with_issue_else_shape():
+    pass
+
+
+# @spec ROUTE-BUILD-002
+@pytest.mark.skip(reason="skeleton")
+def test_route_build_002_recon_ok_goes_to_shape_with_scout_in_planner_context():
+    pass
+
+
+# @spec ROUTE-BUILD-003
+@pytest.mark.skip(reason="skeleton")
+def test_route_build_003_planning_phases_dispatch_spec_writer_in_the_config_mode():
+    pass
+
+
+# @spec ROUTE-BUILD-004
+@pytest.mark.skip(reason="skeleton")
+def test_route_build_004_spec_writer_stage_complete_pauses_only_in_plan_collab_modes():
+    pass
+
+
+# @spec ROUTE-BUILD-005
+@pytest.mark.skip(reason="skeleton")
+def test_route_build_005_spec_writer_ready_for_qa_pauses_and_approve_sets_the_scope():
+    pass
+
+
+# @spec ROUTE-BUILD-006
+@pytest.mark.skip(reason="skeleton")
+def test_route_build_006_revise_of_plan_approval_redispatches_the_planning_phase():
+    pass
+
+
+# @spec ROUTE-BUILD-041
+@pytest.mark.skip(reason="skeleton")
+def test_route_build_041_delivery_ready_for_qa_goes_to_post_plan_without_pausing():
+    pass
+
+
+# @spec ROUTE-SHAPE-001
+@pytest.mark.skip(reason="skeleton")
+def test_route_shape_001_shape_always_dispatches_planner_in_shape_mode():
+    pass
+
+
+# @spec ROUTE-SHAPE-002
+@pytest.mark.skip(reason="skeleton")
+def test_route_shape_002_shape_ready_without_shape_md_is_envelope_invalid():
+    pass
+
+
+# @spec ROUTE-SHAPE-003
+@pytest.mark.skip(reason="skeleton")
+def test_route_shape_003_shape_ready_with_bad_spec_needed_or_reason_is_envelope_invalid():
+    pass
+
+
+# @spec ROUTE-SHAPE-004
+@pytest.mark.skip(reason="skeleton")
+def test_route_shape_004_shape_ready_with_bad_scope_is_envelope_invalid():
+    pass
+
+
+# @spec ROUTE-SHAPE-005
+@pytest.mark.skip(reason="skeleton")
+def test_route_shape_005_shape_ready_with_files_touched_is_envelope_invalid():
+    pass
+
+
+# @spec ROUTE-SHAPE-006
+@pytest.mark.skip(reason="skeleton")
+def test_route_shape_006_shape_ready_sets_assigned_scope():
+    pass
+
+
+# @spec ROUTE-SHAPE-007
+@pytest.mark.skip(reason="skeleton")
+def test_route_shape_007_delivery_applies_the_spec_call_without_pausing():
+    pass
+
+
+# @spec ROUTE-SHAPE-008
+@pytest.mark.skip(reason="skeleton")
+def test_route_shape_008_shape_ready_pauses_plan_approval_with_the_shaping_payload():
+    pass
+
+
+# @spec ROUTE-SHAPE-021
+@pytest.mark.skip(reason="skeleton")
+def test_route_shape_021_shaping_payload_says_why_skip_is_refused():
+    pass
+
+
+# @spec ROUTE-SHAPE-009
+@pytest.mark.skip(reason="skeleton")
+def test_route_shape_009_approve_applies_the_chosen_or_proposed_spec_call():
+    pass
+
+
+# @spec ROUTE-SHAPE-010
+@pytest.mark.skip(reason="skeleton")
+def test_route_shape_010_unknown_option_or_refused_skip_is_event_invalid():
+    pass
+
+
+# @spec ROUTE-SHAPE-011
+@pytest.mark.skip(reason="skeleton")
+def test_route_shape_011_revise_of_shaping_approval_redispatches_shape_with_notes():
+    pass
+
+
+# @spec ROUTE-SHAPE-012
+@pytest.mark.skip(reason="skeleton")
+def test_route_shape_012_applying_the_spec_call_records_spec_work():
+    pass
+
+
+# @spec ROUTE-SHAPE-013
+@pytest.mark.skip(reason="skeleton")
+def test_route_shape_013_mode_event_outside_shaping_approval_leaves_spec_work():
+    pass
+
+
+# @spec ROUTE-SHAPE-014
+@pytest.mark.skip(reason="skeleton")
+def test_route_shape_014_spec_work_goes_to_plan_s1_in_lid_else_plan():
+    pass
+
+
+# @spec ROUTE-SHAPE-015
+@pytest.mark.skip(reason="skeleton")
+def test_route_shape_015_no_spec_work_sets_the_build_scope_and_goes_to_dev_full():
+    pass
+
+
+# @spec ROUTE-SHAPE-016
+@pytest.mark.skip(reason="skeleton")
+def test_route_shape_016_unset_spec_work_routes_as_true():
+    pass
+
+
+# @spec ROUTE-SHAPE-017
+@pytest.mark.skip(reason="skeleton")
+def test_route_shape_017_planner_context_lists_shape_md_once_after_task_md():
+    pass
+
+
+# @spec ROUTE-SHAPE-018
+@pytest.mark.skip(reason="skeleton")
+def test_route_shape_018_spec_writer_context_lists_task_scout_and_shape_in_order():
+    pass
+
+
+# @spec ROUTE-SHAPE-019
+@pytest.mark.skip(reason="skeleton")
+def test_route_shape_019_dev_context_lists_task_and_shape_without_spec_work():
+    pass
+
+
+# @spec ROUTE-SHAPE-020
+@pytest.mark.skip(reason="skeleton")
+def test_route_shape_020_reviewer_and_reconcile_context_list_shape_without_spec_work():
+    pass
+
+
+# @spec ROUTE-BLK-002
+@pytest.mark.skip(reason="skeleton")
+def test_route_blk_002_blocker_records_the_resume_phase_including_shape():
+    pass
+
+
+# @spec ROUTE-BLK-009
+@pytest.mark.skip(reason="skeleton")
+def test_route_blk_009_concerns_ruling_redispatches_the_blocked_phase_including_shape():
+    pass
+
+
+# @spec ROUTE-BLK-013
+@pytest.mark.skip(reason="skeleton")
+def test_route_blk_013_changes_requested_queues_one_repair_per_agent_in_order():
+    pass
+
+
+# @spec ROUTE-BLK-014
+@pytest.mark.skip(reason="skeleton")
+def test_route_blk_014_planner_or_spec_writer_findings_pause_for_signoff():
+    pass
+
+
+# @spec ROUTE-BLK-024
+@pytest.mark.skip(reason="skeleton")
+def test_route_blk_024_spec_writer_repair_scope_replaces_the_manifest_and_resumes_post_plan():
+    pass
+
+
+# @spec ROUTE-BLK-028
+@pytest.mark.skip(reason="skeleton")
+def test_route_blk_028_planner_repair_scope_without_spec_work_keeps_the_resume_phase():
+    pass
+
+
+# @spec ROUTE-BLK-029
+@pytest.mark.skip(reason="skeleton")
+def test_route_blk_029_planner_repair_scope_that_is_not_allowed_is_envelope_invalid():
+    pass
