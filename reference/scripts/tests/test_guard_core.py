@@ -484,6 +484,78 @@ def test_reason_names_the_part(ctx):
     assert "git push origin x" in d["reason"]
 
 
+# @spec GUARD-CMD-017
+@pytest.mark.skip(reason="skeleton")
+def test_continued_lines_are_joined():
+    ...
+
+
+# @spec GUARD-CMD-017
+@pytest.mark.skip(reason="skeleton")
+def test_backslash_newline_is_kept_in_single_quotes_and_comments():
+    ...
+
+
+# @spec GUARD-CMD-018
+@pytest.mark.skip(reason="skeleton")
+def test_comment_text_is_dropped():
+    ...
+
+
+# @spec GUARD-CMD-018
+@pytest.mark.skip(reason="skeleton")
+def test_command_after_a_comment_line_is_checked():
+    ...
+
+
+# @spec GUARD-CMD-018
+@pytest.mark.skip(reason="skeleton")
+def test_hash_that_does_not_start_a_word_is_kept():
+    ...
+
+
+# @spec GUARD-CMD-019
+@pytest.mark.skip(reason="skeleton")
+def test_hash_inside_an_open_construct_is_kept():
+    ...
+
+
+# @spec GUARD-CMD-020
+@pytest.mark.skip(reason="skeleton")
+def test_any_run_of_separator_characters_splits_the_command():
+    ...
+
+
+# @spec GUARD-CMD-020
+@pytest.mark.skip(reason="skeleton")
+def test_quoted_or_escaped_separators_stay_in_their_word():
+    ...
+
+
+# @spec GUARD-CMD-020
+@pytest.mark.skip(reason="skeleton")
+def test_command_in_unquoted_substitution_is_checked():
+    ...
+
+
+# @spec GUARD-CMD-021
+@pytest.mark.skip(reason="skeleton")
+def test_quoted_newline_is_part_of_its_word():
+    ...
+
+
+# @spec GUARD-CMD-022
+@pytest.mark.skip(reason="skeleton")
+def test_heredoc_body_lines_are_checked():
+    ...
+
+
+# @spec GUARD-CMD-023
+@pytest.mark.skip(reason="skeleton")
+def test_escaped_quote_does_not_end_a_dollar_quoted_string():
+    ...
+
+
 # @spec GUARD-CMD-010
 @pytest.mark.parametrize("command", ["bash -c 'git push'", "sh -lc \"git rebase main\"", "zsh -ec 'gh pr merge 1'",
                                      "/bin/bash -c 'echo && git push'", "bash -c 'bash -c \"git push\"'"])
