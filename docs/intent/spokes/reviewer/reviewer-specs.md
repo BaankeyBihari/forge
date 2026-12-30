@@ -6,11 +6,12 @@ Every spec here describes what the `forge-reviewer` skill tells the reviewer to 
 
 ## Internal review
 
-- [D] **SPOKE-REV-INT-001**: When dispatched with mode `internal`, the `forge-reviewer` skill shall tell the reviewer to review `git diff <base>...HEAD`, with `<base>` being `origin/<identity.base_branch>` when that ref exists and `identity.base_branch` otherwise, against the plan's specs or `PLAN.md` and the task.
-- [D] **SPOKE-REV-INT-002**: The `forge-reviewer` skill shall tell the reviewer in mode `internal` to look for behavior that misses or exceeds the specs, bugs the tests do not catch, security problems, needless complexity, and code that departs from the repository's conventions, without repeating the verifier's checks.
+- [D] **SPOKE-REV-INT-001**: When dispatched with mode `internal`, the `forge-reviewer` skill shall tell the reviewer to review `git diff <base>...HEAD`, with `<base>` being `origin/<identity.base_branch>` when that ref exists and `identity.base_branch` otherwise, against the task and the plan's specs or `PLAN.md`, or, while `lifecycle.spec_work` is `false`, against the task, `shape.md`, and only those specs or `PLAN.md` a commit of the workstream changed.
+- [D] **SPOKE-REV-INT-002**: The `forge-reviewer` skill shall tell the reviewer in mode `internal` to look for behavior that misses or exceeds what SPOKE-REV-INT-001 reviews the change against, bugs the tests do not catch, security problems, needless complexity, and code that departs from the repository's conventions, without repeating the verifier's checks.
 - [D] **SPOKE-REV-INT-003**: The `forge-reviewer` skill shall tell the reviewer in mode `internal` to return `REVIEW_APPROVED` when no finding should block publishing.
 - [D] **SPOKE-REV-INT-004**: The `forge-reviewer` skill shall tell the reviewer in mode `internal` to return `CHANGES_REQUESTED` with `escalation.findings` as `{route_to, detail}` entries — `route_to` `forge-spec-writer` for wrong specs or plan, `forge-planner` for a wrong shaping (its approach, or in a build without spec work its expected paths), `forge-qa` for a missing or wrong test, `forge-dev` for production code, and `detail` naming the path, lines, and change — and `escalation.details` summarizing them.
 - [D] **SPOKE-REV-INT-005**: The `forge-reviewer` skill shall tell the reviewer to put suggestions that should not block publishing in the summary, not in findings.
+- [D] **SPOKE-REV-INT-006**: While `lifecycle.spec_work` is `false`, the `forge-reviewer` skill shall tell the reviewer in mode `internal` not to raise the absence of new tests as a finding.
 
 ## External pull request review
 

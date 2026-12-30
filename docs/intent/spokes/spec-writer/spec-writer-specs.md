@@ -7,6 +7,7 @@ Every spec here describes what the `forge-spec-writer` skill tells the spec writ
 ## Inputs
 
 - [D] **SPOKE-SPEC-INPUT-001**: The `forge-spec-writer` skill shall tell the spec writer to start its plan from `shape.md` in `context_refs`, refining its approach and expected paths where the design work shows they need it.
+- [D] **SPOKE-SPEC-INPUT-002**: The `forge-spec-writer` skill shall tell the spec writer to do its mode's spec work even when `shape.md` records that none is needed, since the user may reverse the planner's call without `shape.md` changing.
 
 ## Modes
 

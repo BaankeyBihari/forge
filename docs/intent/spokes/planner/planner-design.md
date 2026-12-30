@@ -75,7 +75,7 @@ The proposal is self-contained. It names no path in the workstream's state direc
 
 After `revise` at the shaping approval, `SHAPE` runs again with the user's notes, and the planner rewrites `shape.md` from the earlier one as the notes ask.
 
-A `repair` applies fixes to the shaping that a review finding or a council ruling routes to the planner, rewriting `shape.md` whole and committing nothing. Fixes to specs or a `PLAN.md` go to the spec writer instead. In a build without spec work the shaping's expected paths are the build's scope, so a repair that changes them returns the new `scope.assigned` with `REPAIR_COMMITTED`; in a build with spec work the spec writer's scope governs, and a planner repair returns no scope.
+A `repair` applies fixes to the shaping that a review finding or a council ruling routes to the planner, rewriting `shape.md` whole and committing nothing. Fixes to specs or a `PLAN.md` go to the spec writer instead. In a build without spec work the shaping's expected paths are the build's scope, so a repair that changes them returns the new `scope.assigned`, never empty, with `REPAIR_COMMITTED`; in a build with spec work the spec writer's scope governs, and a planner repair returns no scope.
 
 ## Decisions & Alternatives
 

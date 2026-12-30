@@ -20,7 +20,7 @@ Every spec here describes what the `forge-planner` skill tells the planner to do
 ## Repairs
 
 - [D] **SPOKE-PLAN-REPAIR-001**: When dispatched with mode `repair`, the `forge-planner` skill shall tell the planner to apply the shaping fixes in `notes` by rewriting `shape.md` whole, to commit nothing, and to return `REPAIR_COMMITTED`.
-- [D] **SPOKE-PLAN-REPAIR-002**: The `forge-planner` skill shall tell the planner in mode `repair` to return `scope.assigned` with `REPAIR_COMMITTED` when the repair changes the expected paths while `lifecycle.spec_work` is `false`, and never while `lifecycle.spec_work` is not `false`.
+- [D] **SPOKE-PLAN-REPAIR-002**: The `forge-planner` skill shall tell the planner in mode `repair` to return a non-empty `scope.assigned` with `REPAIR_COMMITTED` when the repair changes the expected paths while `lifecycle.spec_work` is `false`, and never while `lifecycle.spec_work` is not `false`.
 
 ## Forks
 

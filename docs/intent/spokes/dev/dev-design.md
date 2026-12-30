@@ -21,7 +21,7 @@ prefix: SPOKE-DEV
 
 **Tests in scope** are the test files matching `assigned_scope` and the tests citing a workstream spec whose behavior the plan places in those patterns.
 
-**A build without spec work** (router design, *Shaping and Spec Work*) has no specs, no plan, and no new tests: `full` works from `task.md` and `shape.md` in `context_refs`, changes the production paths of `assigned_scope`, and runs the whole test suite in place of tests in scope, so the change leaves the existing tests passing.
+**A build without spec work** (router design, *Shaping and Spec Work*) has no specs, no plan, and no new tests: `full` works from `task.md` and `shape.md` in `context_refs`, changes the production paths of `assigned_scope`, and runs the whole test suite in place of tests in scope, so the change leaves the existing tests passing. The user may have reversed the spec call `shape.md` records; dev builds without specs whatever it says.
 
 ### Implementation
 
@@ -33,7 +33,7 @@ prefix: SPOKE-DEV
 
 | Status | When | Before returning |
 |---|---|---|
-| `TEST_CHANGE_REQUESTED` | A test asserts something the specs do not require, or contradicts them | Commit valid progress; `escalation.details` names the test, what it asserts, and the change needed |
+| `TEST_CHANGE_REQUESTED` | A test asserts something the specs do not require, or contradicts them; in a build without spec work, an existing test cannot pass with the change `shape.md` describes made correctly | Commit valid progress; `escalation.details` names the test, what it asserts, and the change needed |
 | `CONTRACT_MISMATCH` | The tests and the specs, or two tests, demand incompatible interfaces | Commit valid progress; `details` names both sides |
 | `HUMAN_CODE_CHANGE_REQUESTED` | The change needs protected human-authored lines | Commit valid progress; list paths and ranges |
 

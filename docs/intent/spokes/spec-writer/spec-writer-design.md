@@ -17,7 +17,7 @@ Bootstrapping linked-intent development in a repository that has none is not par
 
 The invocation's `context_refs` carry `task.md` first when the workstream has one, the workstream's `scout/` directory when the workstream came from an issue, `shape.md`, and the council's decision matrix after `CONCERNS`. `notes` holds the user's text after `revise`, the blocked dispatch's `notes` followed by the chosen council option's `delta` after `CONCERNS`, or the review findings or council delta in `repair`.
 
-`shape.md` is the starting point, not a constraint the specs must keep: the spec writer may refine the approach and the expected paths as the design work shows, and its `READY_FOR_QA` scope replaces the shaping's.
+`shape.md` is the starting point, not a constraint the specs must keep: the spec writer may refine the approach and the expected paths as the design work shows, and its `READY_FOR_QA` scope replaces the shaping's. The spec call `shape.md` records is the planner's; the user may have reversed it at the shaping approval, so a dispatched spec writer does the spec work whatever `shape.md` says.
 
 ## Modes
 
