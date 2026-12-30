@@ -484,76 +484,178 @@ def test_reason_names_the_part(ctx):
     assert "git push origin x" in d["reason"]
 
 
-# @spec GUARD-CMD-017
-@pytest.mark.skip(reason="skeleton")
-def test_continued_lines_are_joined():
-    ...
+def assert_blocked(ctx, commands, agent="forge-dev"):
+    for command in commands:
+        assert blocked(bash(ctx, agent, command), "COMMAND_NOT_ALLOWED"), repr(command)
+
+
+def assert_allowed(ctx, commands, agent="forge-dev"):
+    for command in commands:
+        assert bash(ctx, agent, command)["allow"] is True, repr(command)
 
 
 # @spec GUARD-CMD-017
-@pytest.mark.skip(reason="skeleton")
-def test_backslash_newline_is_kept_in_single_quotes_and_comments():
-    ...
+def test_continued_lines_are_joined(ctx):
+    assert_blocked(ctx, [
+        "git \\\npush",
+        "git pu\\\nsh",
+        'git "pu\\\nsh"',
+        "git commit -m x \\\n--amend",
+        "a\\\n# b; git push",  # joined first, so the # is inside the word a#
+    ])
+
+
+# @spec GUARD-CMD-017
+def test_backslash_newline_is_kept_in_single_quotes_and_comments(ctx):
+    assert_allowed(ctx, ["git 'pu\\\nsh'"])
+    assert_blocked(ctx, [
+        "# c \\\ngit push",
+        "ls # c \\\ngit push",
+        "echo a\\\\\ngit push",  # the backslash is itself escaped
+    ])
 
 
 # @spec GUARD-CMD-018
-@pytest.mark.skip(reason="skeleton")
-def test_comment_text_is_dropped():
-    ...
+def test_comment_text_is_dropped(ctx):
+    assert_allowed(ctx, [
+        "# first; git push",
+        "ls #; git push",
+        "git status # && git push",
+        "ls\t# ; git push",
+        "ls;# ; git push",
+        "ls &# ; git push",
+        "ls |# ; git push\ncat",
+        "(# ; git push\nls)",
+        "(ls)# ; git push",
+        "echo $(ls # ; git push\n)",
+        "diff <(ls # ; git push\n) x",
+        "a=(1 # ; git push\n2)",
+        "ls # don't\n# won't",
+        "git commit -m x # --amend",
+    ])
 
 
 # @spec GUARD-CMD-018
-@pytest.mark.skip(reason="skeleton")
-def test_command_after_a_comment_line_is_checked():
-    ...
+def test_command_after_a_comment_line_is_checked(ctx):
+    assert_blocked(ctx, [
+        "# c\ngit push",
+        "ls # c\ngit push",
+        "ls\n\n# c\n# d\n\ngit push",
+        "# don't\ngit push\n# won't",
+    ])
 
 
 # @spec GUARD-CMD-018
-@pytest.mark.skip(reason="skeleton")
-def test_hash_that_does_not_start_a_word_is_kept():
-    ...
+def test_hash_that_does_not_start_a_word_is_kept(ctx):
+    assert_blocked(ctx, [
+        "echo a#b; git push",
+        "echo ''#; git push",
+        "echo $#; git push",
+        "echo '# x'; git push",
+        'echo "# x"; git push',
+        "echo \\#; git push",
+        "echo \\ #b; git push",
+        "echo \\(#b; git push",
+        "echo $(date)#b; git push",
+        "cat <(ls)#b; git push",
+        "a=(1)#b; git push",
+        "echo @(a)#b; git push",
+    ])
 
 
 # @spec GUARD-CMD-019
-@pytest.mark.skip(reason="skeleton")
-def test_hash_inside_an_open_construct_is_kept():
-    ...
+def test_hash_inside_an_open_construct_is_kept(ctx):
+    assert_blocked(ctx, [
+        "echo ${x/ #/}; git push",
+        "echo ${x:-a #b}; git push",
+        "echo $(( 2 #1 )); git push",
+        "(( x = 1 #2 )); git push",
+        "((echo a) # ; git push\n)",
+        "echo $[ 1 #2 ]; git push",
+        "echo `ls #`; git push",
+        "echo ?( #b); git push",
+        "echo *( #b); git push",
+        "echo +( #b); git push",
+        "echo @( #b); git push",
+        "echo !( #b); git push",
+        'echo "$(ls # ; git push\n)"',
+        "echo ${x:-$(ls # ; git push\n)}",  # open at an outer depth
+    ])
+    # once the construct is closed, a # starts a comment again
+    assert_allowed(ctx, [
+        "echo ${x} # ; git push",
+        "echo $((1)) # ; git push",
+        "(( 1 )) # ; git push",
+        "echo `ls` # ; git push",
+        'echo "$(ls)" # ; git push',
+    ])
 
 
 # @spec GUARD-CMD-020
-@pytest.mark.skip(reason="skeleton")
-def test_any_run_of_separator_characters_splits_the_command():
-    ...
+def test_any_run_of_separator_characters_splits_the_command(ctx):
+    assert_blocked(ctx, [
+        "true &&\ngit push",
+        "(ls);git push",
+        "(ls)\ngit push",
+        "ls;;\n\ngit push",
+        "ls;\n# c\n\ngit push",
+        "ls &\ngit push",
+        "ls |& git push",
+        "ls&&(git push)",
+        "ls;\n(git push)",
+    ])
 
 
 # @spec GUARD-CMD-020
-@pytest.mark.skip(reason="skeleton")
-def test_quoted_or_escaped_separators_stay_in_their_word():
-    ...
+def test_quoted_or_escaped_separators_stay_in_their_word(ctx):
+    assert_blocked(ctx, [
+        'git commit -m ";" --amend',
+        "git commit -m '&&' --amend",
+        "git commit -m '|' --amend",
+        'git commit -m "(" --amend',
+        "git commit -m \\; --amend",
+        'git commit -m "$(echo ";")" --amend',
+    ])
+    assert_blocked(ctx, ['git push ";" --force'], agent="forge-publisher")
+    assert_allowed(ctx, ["echo ';' git push", 'echo "&&" git push', "echo \\; git push"])
 
 
 # @spec GUARD-CMD-020
-@pytest.mark.skip(reason="skeleton")
-def test_command_in_unquoted_substitution_is_checked():
-    ...
+def test_command_in_unquoted_substitution_is_checked(ctx):
+    assert_blocked(ctx, ["x=$(git push)", "echo $(git push)"])
 
 
 # @spec GUARD-CMD-021
-@pytest.mark.skip(reason="skeleton")
-def test_quoted_newline_is_part_of_its_word():
-    ...
+def test_quoted_newline_is_part_of_its_word(ctx):
+    assert_allowed(ctx, [
+        'echo "\n" git push',
+        "echo 'a\ngit push'",
+        "bash -c 'ls # ; git push'",
+    ])
+    assert_blocked(ctx, [
+        'git commit -m "\n" --amend',
+        "bash -c '# c\ngit push'",
+        "bash -c 'ls # c\ngit push'",
+    ])
 
 
 # @spec GUARD-CMD-022
-@pytest.mark.skip(reason="skeleton")
-def test_heredoc_body_lines_are_checked():
-    ...
+def test_heredoc_body_lines_are_checked(ctx):
+    assert_blocked(ctx, [
+        "bash <<EOF\ngit push\nEOF",
+        "cat <<EOF\ngit push\nEOF",
+        "cat <<'EOF'\n  git push\nEOF",
+    ])
 
 
 # @spec GUARD-CMD-023
-@pytest.mark.skip(reason="skeleton")
-def test_escaped_quote_does_not_end_a_dollar_quoted_string():
-    ...
+def test_escaped_quote_does_not_end_a_dollar_quoted_string(ctx):
+    assert_blocked(ctx, ["echo $'it\\'s # x'; git push"])
+    assert_allowed(ctx, [
+        "echo $'it\\'s' # ; git push",
+        "echo $'a\\';b' git push",
+        "echo \\$'a\\' # ; git push",  # an escaped $ leaves an ordinary single-quoted string
+    ])
 
 
 # @spec GUARD-CMD-010
