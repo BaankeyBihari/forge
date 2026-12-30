@@ -40,9 +40,9 @@ Mode `shape` runs in `SHAPE`, the planner's first dispatch in every build workst
 | LID | The change is purely non-logic: typos, comments, formatting | `true`: LID stages 1–4 |
 | Naive | The repository's docs state no spec convention a change of this kind must follow, and the change adds or alters no behavior, however many files it touches (a rename, a mechanical refactor) | `true`: a `PLAN.md` |
 
-In both, the call is `true` whenever an expected path is a test or plan path. A build without spec work runs only `forge-dev`, which writes production paths alone, so a change to tests or docs — a typo in an LLD included — needs a spec-writer or QA pass to land. A change that needs new tests needs spec work, for the same reason. A `false` call therefore always comes with a non-empty `scope.assigned` of production paths.
+In both, the call is `true` whenever an expected path is a test or plan path. A build without spec work runs only `forge-dev`, which writes production paths alone, so a change to tests or docs — a typo in an LLD included — needs a spec-writer or QA pass to land. A change that needs new tests needs spec work, for the same reason. A `false` call therefore always comes with a non-empty `scope.assigned` of production paths; the router refuses any other (router design, *Shaping and Spec Work*).
 
-The router decides the flow from the call and the repository kind (router design, *Shaping and Spec Work*); outside `delivery` the user sees the call and its reason and may reverse it either way. With spec work, the spec writer builds on `shape.md`, and its `READY_FOR_QA` scope replaces the shaping's.
+The router decides the flow from the call and the repository kind (router design, *Shaping and Spec Work*); outside `delivery` the user sees the call and its reason and may reverse it, except to skip spec work while the scope holds a test or plan pattern. With spec work, the spec writer builds on `shape.md`, and its `READY_FOR_QA` scope replaces the shaping's.
 
 ### After a council ruling
 
@@ -75,7 +75,7 @@ The proposal is self-contained. It names no path in the workstream's state direc
 
 After `revise` at the shaping approval, `SHAPE` runs again with the user's notes, and the planner rewrites `shape.md` from the earlier one as the notes ask.
 
-A `repair` applies fixes to the shaping that a review finding or a council ruling routes to the planner, rewriting `shape.md` whole and committing nothing. Fixes to specs or a `PLAN.md` go to the spec writer instead. In a build without spec work the shaping's expected paths are the build's scope, so a repair that changes them returns the new `scope.assigned`, never empty, with `REPAIR_COMMITTED`; in a build with spec work the spec writer's scope governs, and a planner repair returns no scope.
+A `repair` applies fixes to the shaping that a review finding or a council ruling routes to the planner, rewriting `shape.md` whole and committing nothing. Fixes to specs or a `PLAN.md` go to the spec writer instead. In a build without spec work the shaping's expected paths are the build's scope, so a repair that changes them returns the new `scope.assigned`, never empty and production paths only, with `REPAIR_COMMITTED`; in a build with spec work the spec writer's scope governs, and a planner repair returns no scope.
 
 ## Decisions & Alternatives
 

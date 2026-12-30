@@ -75,10 +75,10 @@ It then checks the envelope, collecting every problem:
 | `ERROR`, `CONCERNS`, `TEST_CHANGE_REQUESTED`, `CONTRACT_MISMATCH`, `AUDIT_FAILED`, `TESTS_FAILED`, `CI_FAILED`, `CHANGES_REQUESTED`, `HUMAN_CODE_CHANGE_REQUESTED`, `PUBLISH_REFUSED`, `MERGE_BLOCKED` | `escalation.details`, a non-empty string |
 | `HUMAN_CODE_CHANGE_REQUESTED` | Also `escalation.paths` (list of strings) and `escalation.ranges` (object mapping each path to a list of `[start, end]` line pairs) |
 | `CHANGES_REQUESTED` | Also `escalation.findings`, a non-empty list of `{route_to, detail}` with `route_to` one of `forge-planner`, `forge-spec-writer`, `forge-qa`, `forge-dev` |
-| `SHAPE_READY` | `spec_needed`, a boolean; `spec_reason`, a non-empty one-line string; `scope.assigned`, a list of path patterns, not empty when `spec_needed` is `false` |
+| `SHAPE_READY` | `spec_needed`, a boolean; `spec_reason`, a non-empty one-line string; `scope.assigned`, a list of path patterns that, when `spec_needed` is `false`, is not empty and holds no test or plan pattern (router design, *Shaping and Spec Work*) |
 | `READY_FOR_QA` | `scope.assigned`, a list of path patterns, empty only for a plan that changes plan paths alone |
 | `REPAIR_COMMITTED` from `forge-spec-writer` | `scope.assigned`, when present, a list of path patterns, empty only for a plan that changes plan paths alone |
-| `REPAIR_COMMITTED` from `forge-planner` | `scope.assigned` absent in a build with spec work; otherwise, when present, a non-empty list of path patterns |
+| `REPAIR_COMMITTED` from `forge-planner` | `scope.assigned` absent in a build with spec work; otherwise, when present, a non-empty list of path patterns holding no test or plan pattern |
 | `PARTIAL_REMAINING`, `NOTHING_REMAINING`, and `PASS` in `RECONCILE` | `scope.completed` and `scope.remaining`, lists of path patterns that together equal `scope_manifest.assigned` |
 | `COUNCIL_RULING` | `ruling` with `matrix_ref` (an absolute path to an existing file under the workstream's `council/`), `requires_user` (boolean), `panel` (non-empty list of persona names), `options` (non-empty list of `{label, summary, route_to, delta}` with distinct labels), `recommended` (one of the labels), and `route_to` and `delta` equal to the recommended option's; every `route_to` a list of `forge-planner`, `forge-spec-writer`, `forge-qa`, `forge-dev` and every `delta` a string |
 | `PUBLISHED`, `MERGE_READY`, `MERGE_BLOCKED`, `PUBLISH_REFUSED` | `publish_target` equal to `invoke.mode` |
