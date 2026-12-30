@@ -24,7 +24,7 @@ Memory lives in `memory/` under the workstream's state directory, one directory 
 |---|---|---|---|
 | `hub` | The Hub | The Hub | The user's intent for the workstream, the reasons behind the user's answers to pauses, and where a session stopped |
 | `shared` | The Hub and every Forge agent | The Hub | Workstream-wide invariants the user stated and summaries of approved council rulings |
-| `planner`, `qa`, `dev`, `verifier`, `reviewer`, `scout` | The owning agent (`forge-<partition>`) | The owning agent | That agent's decisions, dead ends, and tooling quirks |
+| `planner`, `spec-writer`, `qa`, `dev`, `verifier`, `reviewer`, `scout` | The owning agent (`forge-<partition>`) | The owning agent | That agent's decisions, dead ends, and tooling quirks |
 
 `forge-publisher`, `forge-reporter`, and `forge-council` load `shared` only and save nothing: each of their dispatches is a single bounded action whose record is the envelope, the pull request, or the ruling. The council passes whatever invariants matter to its personas.
 
@@ -70,7 +70,7 @@ forge_memory.py load --state PATH --agent AGENT [--limit N]
 | `AGENT` | Partitions returned, in this order |
 |---|---|
 | `hub` | `hub`, then `shared` |
-| `forge-planner`, `forge-qa`, `forge-dev`, `forge-verifier`, `forge-reviewer`, `forge-scout` | Its own partition, then `shared` |
+| `forge-planner`, `forge-spec-writer`, `forge-qa`, `forge-dev`, `forge-verifier`, `forge-reviewer`, `forge-scout` | Its own partition, then `shared` |
 | `forge-publisher`, `forge-reporter`, `forge-council` | `shared` |
 
 Within each partition, valid entries are sorted by file name, newest first, and the newest `N` are returned (default 20). A partition directory that does not exist counts as empty. An unknown `AGENT`, an `N` below 1, or a missing `--state` is a usage error: exit `2` with the message on stderr.

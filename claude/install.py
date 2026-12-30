@@ -36,7 +36,7 @@ PRESETS = {
     "fable-opus": {"top": "fable", "mid": "opus", "low": "sonnet"},
     "fable": {"top": "fable", "mid": "fable", "low": "sonnet"},
 }
-ROWS = {"forge-planner": "top", "forge-reviewer": "top",
+ROWS = {"forge-planner": "top", "forge-spec-writer": "top", "forge-reviewer": "top",
         "forge-qa": "mid", "forge-dev": "mid", "forge-verifier": "mid", "forge-council": "mid",
         "forge-scout": "low", "forge-publisher": "low", "forge-reporter": "low"}
 

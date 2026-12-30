@@ -13,16 +13,16 @@ prefix: SPOKE-REV
 
 ### `internal` (`REVIEW_INTERNAL`)
 
-Reviews the change against the plan (specs or `PLAN.md`) and the task. The change is `git diff <base>...HEAD`, where `<base>` is `origin/<identity.base_branch>` when it exists and `identity.base_branch` otherwise, so a base branch merged into the workstream does not show up as the workstream's own work. The router dispatches it only when `verifier_pass_sha` equals `HEAD`, so the reviewer reads code that already passes every mechanical check.
+Reviews the change against the plan (specs or `PLAN.md`) and the task. In a build without spec work it reviews against the task and `shape.md` instead, and reads specs or a `PLAN.md` only when a commit of the workstream changed them, since one already in the repository belongs to earlier work. Such a build writes no new tests by design (HLD), so their absence is not a finding there. The change is `git diff <base>...HEAD`, where `<base>` is `origin/<identity.base_branch>` when it exists and `identity.base_branch` otherwise, so a base branch merged into the workstream does not show up as the workstream's own work. The router dispatches it only when `verifier_pass_sha` equals `HEAD`, so the reviewer reads code that already passes every mechanical check.
 
-It looks for: behavior that misses or exceeds the specs, bugs the tests do not catch, security problems, needless complexity, and code that fights the repository's conventions. It does not repeat the verifier's checks.
+It looks for: behavior that misses or exceeds the specs, plan, or shaping it reviews against, bugs the tests do not catch, security problems, needless complexity, and code that fights the repository's conventions. It does not repeat the verifier's checks.
 
 | Returns | When |
 |---|---|
 | `REVIEW_APPROVED` | No finding that should block publishing |
 | `CHANGES_REQUESTED` | One or more findings; `escalation.findings` lists each as `{route_to, detail}`, and `escalation.details` summarises them in one paragraph |
 
-`route_to` is `forge-planner` when the specs or plan are wrong, `forge-qa` when a test is missing or wrong, and `forge-dev` for production code. `detail` names the path and lines and says what to change. Suggestions that should not block publishing go in the summary, not in findings.
+`route_to` is `forge-spec-writer` when the specs or plan are wrong, `forge-planner` when the shaping is wrong (its approach, or in a build without spec work its expected paths), `forge-qa` when a test is missing or wrong, and `forge-dev` for production code. `detail` names the path and lines and says what to change. Suggestions that should not block publishing go in the summary, not in findings.
 
 ### `external_pr` (`PR_REVIEW`)
 

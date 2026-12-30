@@ -19,16 +19,16 @@ Design: `gates-design.md`. Implementation: `reference/scripts/verify_gate.py`.
 ## Trailers
 
 - [x] **GATE-TRL-001**: If a Forge commit (one carrying a `Forge-Agent` trailer) lacks, or repeats, any of `Forge-Agent`, `Forge-Stage`, `Forge-Mode`, or `Forge-Input-SHA`, then `check-commits` shall report `TRAILER_MISSING` for that commit and trailer.
-- [x] **GATE-TRL-002**: If a Forge commit's `Forge-Agent` is not `forge-planner`, `forge-qa`, or `forge-dev`, then `check-commits` shall report `TRAILER_INVALID`.
-- [x] **GATE-TRL-003**: If a Forge commit's `Forge-Stage` is not one its agent may use — `LID-S1` to `LID-S4`, `NAIVE-PLAN`, or `REPAIR` for `forge-planner`; `COLLAB-SKEL`, `LID-S5`, `NAIVE-TESTS`, or `REPAIR` for `forge-qa`; `COLLAB-STUB`, `LID-S6`, `NAIVE-IMPL`, or `REPAIR` for `forge-dev` — then `check-commits` shall report `TRAILER_INVALID`.
-- [x] **GATE-TRL-004**: If a Forge commit's `Forge-Mode` is not one of its agent's router modes — `strict`, `auto`, `naive`, or `repair` for `forge-planner`; `skeleton`, `full`, or `repair` for `forge-qa`; `stub`, `full`, or `repair` for `forge-dev` — then `check-commits` shall report `TRAILER_INVALID`.
+- [x] **GATE-TRL-002**: If a Forge commit's `Forge-Agent` is not `forge-spec-writer`, `forge-qa`, or `forge-dev`, then `check-commits` shall report `TRAILER_INVALID`.
+- [x] **GATE-TRL-003**: If a Forge commit's `Forge-Stage` is not one its agent may use — `LID-S1` to `LID-S4`, `NAIVE-PLAN`, or `REPAIR` for `forge-spec-writer`; `COLLAB-SKEL`, `LID-S5`, `NAIVE-TESTS`, or `REPAIR` for `forge-qa`; `COLLAB-STUB`, `LID-S6`, `NAIVE-IMPL`, or `REPAIR` for `forge-dev` — then `check-commits` shall report `TRAILER_INVALID`.
+- [x] **GATE-TRL-004**: If a Forge commit's `Forge-Mode` is not one of its agent's router modes — `strict`, `auto`, `naive`, or `repair` for `forge-spec-writer`; `skeleton`, `full`, or `repair` for `forge-qa`; `stub`, `full`, or `repair` for `forge-dev` — then `check-commits` shall report `TRAILER_INVALID`.
 - [x] **GATE-TRL-005**: If a Forge commit's `Forge-Input-SHA` does not resolve to a commit, or that commit is not an ancestor of the Forge commit, then `check-commits` shall report `INPUT_SHA_UNKNOWN`.
 - [x] **GATE-TRL-006**: If a Forge commit has more than one parent, then `check-commits` shall report `FORGE_MERGE`.
 
 ## Boundaries
 
 - [x] **GATE-BND-001**: For each Forge commit, `check-commits` shall take the changed paths from `git diff --no-renames --name-only <commit>^ <commit>`, so a rename contributes both its old and new path.
-- [x] **GATE-BND-002**: If a `forge-planner` commit changes a path that is not a plan path, a `forge-qa` commit changes a path that is not a test path, or a `forge-dev` commit changes a path that is not a production path, other than a change GATE-BND-003 allows, then `check-commits` shall report `BOUNDARY_VIOLATION` for each such path.
+- [x] **GATE-BND-002**: If a `forge-spec-writer` commit changes a path that is not a plan path, a `forge-qa` commit changes a path that is not a test path, or a `forge-dev` commit changes a path that is not a production path, other than a change GATE-BND-003 allows, then `check-commits` shall report `BOUNDARY_VIOLATION` for each such path.
 - [x] **GATE-BND-003**: When a `forge-qa` or `forge-dev` commit whose `Forge-Mode` is `full` or `repair` changes a plan path matching `docs/intent/**/*-specs.md`, with `**` matching zero or more directories, `check-commits` shall allow that change only when, pairing the `-U0` diff's removed and added lines in order within each hunk, every hunk removes and adds the same number of lines and each removed line is a spec line and its added counterpart equals it except that the line's leading `- [ ]` becomes `- [x]` or its leading `- [x]` becomes `- [ ]`.
 
 ## Human-authored lines
@@ -42,7 +42,7 @@ Design: `gates-design.md`. Implementation: `reference/scripts/verify_gate.py`.
 - [x] **GATE-HUM-007**: When a Forge commit modifies or deletes a binary file whose last change before that commit came from a commit without a `Forge-Agent` trailer, `check-commits` shall apply the protection rules to the file as a whole, as one human-authored change.
 - [x] **GATE-HUM-008**: When a Forge commit has no parent, `check-commits` shall skip the human-authored line checks for it.
 - [x] **GATE-HUM-009**: When `anchors.plan_base_sha` is set and a Forge commit is that commit or one of its ancestors, `check-commits` shall skip the human-authored line checks for it while still applying the trailer and boundary checks.
-- [x] **GATE-HUM-010**: When a Forge commit's `Forge-Agent` is `forge-planner`, `check-commits` shall skip the human-authored line checks for it while still applying the trailer and boundary checks.
+- [x] **GATE-HUM-010**: When a Forge commit's `Forge-Agent` is `forge-spec-writer`, `check-commits` shall skip the human-authored line checks for it while still applying the trailer and boundary checks.
 - [x] **GATE-HUM-011**: `check-commits` shall skip the human-authored line checks for the spec-file lines that a change allowed by GATE-BND-003 modifies.
 
 ## Approvals
@@ -62,7 +62,7 @@ Design: `gates-design.md`. Implementation: `reference/scripts/verify_gate.py`.
 ## Human-line query
 
 - [x] **GATE-QRY-001**: When `human-lines --path P --agent AGENT` runs, `verify_gate.py` shall return the line ranges of `P` at `HEAD` that are protected human-authored lines under GATE-HUM-002 through GATE-HUM-004 and not covered, per GATE-APR-002, by an approval whose `agent` is `AGENT`.
-- [x] **GATE-QRY-002**: When `human-lines` runs with `--agent forge-planner`, `verify_gate.py` shall return no ranges.
+- [x] **GATE-QRY-002**: When `human-lines` runs with `--agent forge-spec-writer`, `verify_gate.py` shall return no ranges.
 - [x] **GATE-QRY-003**: If `human-lines` runs without `--agent`, then `verify_gate.py` shall exit `2` with a message on stderr.
 
 ## Command interface

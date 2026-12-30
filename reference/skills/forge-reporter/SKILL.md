@@ -43,6 +43,9 @@ Run *Find the open pull request from a branch* for `identity.branch`.
 
 Ground every claim in the commits (`git log anchors.workstream_base_sha..HEAD`), the specs or `PLAN.md`, and the envelope in `context_refs`. **Describe no work a commit does not show**, and add nothing else: **no signature, footer, or AI attribution** (no `Co-Authored-By` line naming an AI, no "Generated with" line) in any title, body, or comment.
 
+<!-- @spec SPOKE-REP-DRAFT-017 -->
+While `lifecycle.spec_work` is `false`, list only specs or `PLAN.md` items a commit of the workstream changed, and leave the `## Implements` section out when there are none; a `PLAN.md` already in the repository belongs to earlier work.
+
 ```markdown
 <!-- forge:begin -->
 ## What and why

@@ -31,11 +31,13 @@ from conftest import (
 )
 
 DISPATCH = "d-0001"
-BUILDERS = ["forge-planner", "forge-qa", "forge-dev"]
+BUILDERS = ["forge-spec-writer", "forge-qa", "forge-dev"]
+ROUTABLE = ["forge-planner", *BUILDERS]
 
 # agent -> (phase, mode, stage) of a typical dispatch
 ROLES = {
-    "forge-planner": ("PLAN_S1", "strict", "LID-S1"),
+    "forge-planner": ("SHAPE", "shape", None),
+    "forge-spec-writer": ("PLAN_S1", "strict", "LID-S1"),
     "forge-qa": ("QA_FULL", "full", "LID-S5"),
     "forge-dev": ("DEV_FULL", "full", "LID-S6"),
     "forge-verifier": ("VERIFY_FINAL", "VERIFY_FINAL", None),
@@ -48,7 +50,7 @@ ROLES = {
 
 # A path inside each builder's write boundary (default test patterns)
 IN_BOUNDARY = {
-    "forge-planner": "docs/plan.md",
+    "forge-spec-writer": "docs/plan.md",
     "forge-qa": "tests/test_a.py",
     "forge-dev": "src/a.py",
 }
@@ -66,10 +68,10 @@ class Workstream:
         self.state = None
 
     def dispatch(self, agent="forge-dev", phase=None, mode=None, base_sha=None, config=None,
-                 anchors=None, scope=None, identity=None, dispatched=True):
+                 anchors=None, scope=None, identity=None, dispatched=True, lifecycle=None):
         d_phase, d_mode, stage = ROLES[agent]
         phase, mode = phase or d_phase, mode or d_mode
-        if agent == "forge-planner" and phase.startswith("PLAN_S"):
+        if agent == "forge-spec-writer" and phase.startswith("PLAN_S"):
             stage = f"LID-S{phase[-1]}"
         if mode == "repair":
             stage = "REPAIR"
@@ -108,7 +110,7 @@ class Workstream:
                                if dispatched else None),
                 "invoke": invoke, "awaiting": None, "resume_phase": None, "after_reconcile": None,
                 "repair_queue": queue, "attempts": {phase: 1}, "blocker_counts": {},
-                "last_agent": None, "last_status": None, "report_input": None,
+                "last_agent": None, "last_status": None, "report_input": None, **(lifecycle or {}),
             },
         }
         write_state(self.sp, self.state)
@@ -374,7 +376,7 @@ def test_commit_appends_trailers_from_invocation(ws, agent):
 
 # @spec SPOKE-PROTO-COMMIT-001
 def test_commit_stage_option_sets_forge_stage(ws):
-    ws.dispatch("forge-planner", phase="PLAN_S1", mode="auto")
+    ws.dispatch("forge-spec-writer", phase="PLAN_S1", mode="auto")
     stage(ws.repo, {"docs/plan.md": "x\n"})
     out = ws.commit("Stage 3\n", "--stage", "LID-S3")
     assert out["status"] == "COMMITTED"
@@ -384,7 +386,7 @@ def test_commit_stage_option_sets_forge_stage(ws):
 
 # @spec SPOKE-PROTO-COMMIT-001, SPOKE-PROTO-COMMIT-005
 def test_strict_revision_may_label_earlier_stage(ws):
-    state = ws.dispatch("forge-planner", phase="PLAN_S3", mode="strict")
+    state = ws.dispatch("forge-spec-writer", phase="PLAN_S3", mode="strict")
     state["lifecycle"]["invoke"]["notes"] = "Rename the S1 requirement"
     write_state(ws.sp, state)
     stage(ws.repo, {"docs/plan.md": "x\n"})
@@ -395,8 +397,8 @@ def test_strict_revision_may_label_earlier_stage(ws):
 
 
 # @spec SPOKE-PROTO-COMMIT-002
-@pytest.mark.parametrize("agent", ["forge-verifier", "forge-reviewer", "forge-scout", "forge-publisher",
-                                   "forge-reporter", "forge-council"])
+@pytest.mark.parametrize("agent", ["forge-planner", "forge-verifier", "forge-reviewer", "forge-scout",
+                                   "forge-publisher", "forge-reporter", "forge-council"])
 def test_non_builder_cannot_commit(ws, agent):
     ws.dispatch(agent)
     stage(ws.repo, {"src/a.py": "a\n"})
@@ -418,7 +420,7 @@ def test_nothing_staged(ws):
 @pytest.mark.parametrize("agent, inside, outside", [
     ("forge-dev", "src/a.py", "tests/test_a.py"),
     ("forge-qa", "tests/test_a.py", "src/a.py"),
-    ("forge-planner", "docs/plan.md", "src/a.py"),
+    ("forge-spec-writer", "docs/plan.md", "src/a.py"),
 ])
 def test_staged_path_outside_boundary(ws, agent, inside, outside):
     ws.dispatch(agent)
@@ -454,12 +456,12 @@ def test_config_test_patterns_decide_qa_boundary(ws):
 @pytest.mark.parametrize("agent, phase, mode, value", [
     ("forge-dev", "DEV_FULL", "full", "LID-S6"),
     ("forge-qa", "QA_FULL", "full", "LID-S1"),
-    ("forge-planner", "PLAN_S1", "strict", "LID-S1"),  # no notes: not a revision
-    ("forge-planner", "PLAN", "naive", "LID-S1"),
-    ("forge-planner", "REPAIR", "repair", "LID-S1"),
-    ("forge-planner", "PLAN_S1", "auto", "LID-S5"),
-    ("forge-planner", "PLAN_S1", "auto", "REPAIR"),
-    ("forge-planner", "PLAN_S1", "auto", "lid-s1"),
+    ("forge-spec-writer", "PLAN_S1", "strict", "LID-S1"),  # no notes: not a revision
+    ("forge-spec-writer", "PLAN", "naive", "LID-S1"),
+    ("forge-spec-writer", "REPAIR", "repair", "LID-S1"),
+    ("forge-spec-writer", "PLAN_S1", "auto", "LID-S5"),
+    ("forge-spec-writer", "PLAN_S1", "auto", "REPAIR"),
+    ("forge-spec-writer", "PLAN_S1", "auto", "lid-s1"),
 ], ids=["dev", "qa", "planner-strict", "planner-naive", "planner-repair", "auto-S5", "auto-REPAIR",
         "auto-lowercase"])
 def test_stage_option_invalid(ws, agent, phase, mode, value):
@@ -670,12 +672,12 @@ def test_other_statuses_carry_no_marker_lists(ws, files, expected):
 
 # @spec SPOKE-PROTO-MARK-004, SPOKE-PROTO-MARK-006
 @pytest.mark.parametrize("agent, phase, mode, config", [
-    ("forge-planner", "PLAN_S4", "strict", None),
-    ("forge-planner", "REPAIR", "repair", None),
+    ("forge-spec-writer", "PLAN_S4", "strict", None),
+    ("forge-spec-writer", "REPAIR", "repair", None),
     ("forge-qa", "QA_SKEL", "skeleton", None),
     ("forge-dev", "DEV_STUB", "stub", None),
     ("forge-dev", "DEV_FULL", "full", {"repo_mode": "NAIVE"}),
-], ids=["planner", "planner-repair", "qa-skeleton", "dev-stub", "naive-repo"])
+], ids=["spec-writer", "spec-writer-repair", "qa-skeleton", "dev-stub", "naive-repo"])
 def test_no_marker_changes_outside_lid_qa_and_dev_full_and_repair(ws, agent, phase, mode, config):
     text = spec_text("- [ ] **A-001**: tested and tagged.", "- [x] **A-002**: untested.")
     base = head(ws.repo)
@@ -739,11 +741,14 @@ def test_head_sha_is_head_for_builder(ws):
 
 
 # @spec SPOKE-PROTO-FIN-003
-def test_head_sha_is_base_sha_for_non_committing_agent(ws):
-    state = ws.dispatch("forge-verifier")
+@pytest.mark.parametrize("agent", ["forge-verifier", "forge-planner"])
+def test_head_sha_is_base_sha_for_non_committing_agent(ws, agent):
+    state = ws.dispatch(agent)
     base = state["lifecycle"]["dispatched"]["base_sha"]
-    commit(ws.repo, {"src/h.py": "h\n"}, "human commit while the verifier ran")
-    assert ws.finish(ok(status="PASS"))["status"] == "FINISHED"
+    commit(ws.repo, {"src/h.py": "h\n"}, "human commit while the spoke ran")
+    envelope = ok(status="PASS") if agent == "forge-verifier" else ok(
+        status="SHAPE_READY", spec_needed=True, spec_reason="new behavior", scope={"assigned": ["src/**"]})
+    assert ws.finish(envelope)["status"] == "FINISHED"
     assert ws.envelope()["head_sha"] == base != head(ws.repo)
 
 
@@ -814,8 +819,8 @@ def test_status_not_allowed_in_phase_is_invalid(ws, agent, phase, mode, status):
 # @spec SPOKE-PROTO-FIN-006
 @pytest.mark.parametrize("agent, phase, mode, envelope", [
     ("forge-reporter", "REPORT", "draft", ok(status="REPORT_SENT", report={"url": "https://x/pr/1"})),
-    ("forge-planner", "PLAN_S2", "strict", ok(status="READY_FOR_QA", scope={"assigned": []})),
-    ("forge-planner", "PLAN_S2", "auto", ok(status="STAGE_COMPLETE")),
+    ("forge-spec-writer", "PLAN_S2", "strict", ok(status="READY_FOR_QA", scope={"assigned": []})),
+    ("forge-spec-writer", "PLAN_S2", "auto", ok(status="STAGE_COMPLETE")),
 ], ids=["report-sent-in-draft", "strict-ready-before-s4", "auto-stage-complete"])
 def test_status_not_allowed_in_mode_is_invalid(ws, agent, phase, mode, envelope):
     ws.dispatch(agent, phase=phase, mode=mode)
@@ -826,7 +831,7 @@ def test_status_not_allowed_in_mode_is_invalid(ws, agent, phase, mode, envelope)
 # @spec SPOKE-PROTO-FIN-006
 @pytest.mark.parametrize("agent, phase, mode, envelope", [
     ("forge-dev", "DEV_FULL", "full", ok(status="IMPLEMENTATION_COMPLETE")),
-    ("forge-planner", "PLAN_S2", "strict", ok(status="STAGE_COMPLETE")),
+    ("forge-spec-writer", "PLAN_S2", "strict", ok(status="STAGE_COMPLETE")),
     ("forge-scout", "RECON", "PRE_PLAN", ok(status="ERROR", escalation={"details": "gh missing"})),
 ], ids=["dev-full", "strict-stage-complete", "error-always"])
 def test_allowed_status_finishes(ws, agent, phase, mode, envelope):
@@ -853,7 +858,7 @@ def make_dirty(repo, kind):
 @pytest.mark.parametrize("agent", BUILDERS)
 @pytest.mark.parametrize("kind", ["untracked", "unstaged", "staged"])
 def test_dirty_tree_is_invalid_for_builder(ws, agent, kind):
-    status = "STAGE_COMPLETE" if agent == "forge-planner" else (
+    status = "STAGE_COMPLETE" if agent == "forge-spec-writer" else (
         "TESTS_COMMITTED" if agent == "forge-qa" else "IMPLEMENTATION_COMPLETE")
     ws.dispatch(agent)
     make_dirty(ws.repo, kind)
@@ -906,7 +911,7 @@ HUMAN_CODE_ESCALATION = {"paths": ["README.md"], "ranges": {"README.md": [[1, 1]
 # status -> (agent, phase, mode, extra envelope fields, extra escalation fields)
 ESCALATING = {
     "ERROR": ("forge-verifier", "VERIFY_FINAL", "VERIFY_FINAL", {}, {}),
-    "CONCERNS": ("forge-planner", "PLAN_S1", "strict", {}, {}),
+    "CONCERNS": ("forge-spec-writer", "PLAN_S1", "strict", {}, {}),
     "TEST_CHANGE_REQUESTED": ("forge-dev", "DEV_FULL", "full", {}, {}),
     "CONTRACT_MISMATCH": ("forge-dev", "DEV_FULL", "full", {}, {}),
     "AUDIT_FAILED": ("forge-verifier", "VERIFY_FINAL", "VERIFY_FINAL", {}, {}),
@@ -991,7 +996,7 @@ def test_changes_requested_findings_required(ws, findings):
 # @spec SPOKE-PROTO-FIN-011
 def test_changes_requested_well_formed_finishes(ws):
     ws.dispatch("forge-reviewer")
-    findings = [{"route_to": a, "detail": f"fix for {a}"} for a in BUILDERS]
+    findings = [{"route_to": a, "detail": f"fix for {a}"} for a in ROUTABLE]
     escalation = {"details": "see findings", "findings": findings}
     assert ws.finish(ok(status="CHANGES_REQUESTED", escalation=escalation))["status"] == "FINISHED"
 
@@ -1006,7 +1011,7 @@ def test_changes_requested_well_formed_finishes(ws):
     ({"assigned": ["src/limits/**", "tests/**"]}, True),
 ], ids=["no-scope", "no-assigned", "string", "not-strings", "empty", "patterns"])
 def test_ready_for_qa_scope_assigned(ws, scope, valid):
-    ws.dispatch("forge-planner", phase="PLAN_S4", mode="strict")
+    ws.dispatch("forge-spec-writer", phase="PLAN_S4", mode="strict")
     envelope = ok(status="READY_FOR_QA")
     if scope is not None:
         envelope["scope"] = scope
@@ -1022,8 +1027,8 @@ def test_ready_for_qa_scope_assigned(ws, scope, valid):
     ({"assigned": "src/**"}, False),
     ({"assigned": [None]}, False),
 ], ids=["absent", "empty", "patterns", "string", "not-strings"])
-def test_planner_repair_scope_assigned(ws, scope, valid):
-    ws.dispatch("forge-planner", phase="REPAIR", mode="repair")
+def test_spec_writer_repair_scope_assigned(ws, scope, valid):
+    ws.dispatch("forge-spec-writer", phase="REPAIR", mode="repair")
     envelope = ok(status="REPAIR_COMMITTED")
     if scope is not None:
         envelope["scope"] = scope
@@ -1406,3 +1411,62 @@ def test_scope_changes_no_file(ws, scoped):
     before = snapshot(ws)
     ws.report("scope")
     assert snapshot(ws) == before
+
+
+# @spec SPOKE-PROTO-FIN-022
+@pytest.mark.parametrize("spec_work, assigned, valid", [
+    (False, ["src/**"], True),
+    (False, None, True),
+    (True, None, True),
+    (True, ["src/**"], False),
+    (None, ["src/**"], False),
+    (False, [], False),
+    (False, ["src/**", "tests/**"], False),
+    (False, ["docs/intent/**"], False),
+    (False, ["PLAN.md"], False),
+], ids=["ok", "no-scope", "spec-work-no-scope", "spec-work", "unset", "empty", "test-pattern", "plan-dir", "plan-md"])
+def test_planner_repair_scope_must_be_one_dev_can_build(ws, spec_work, assigned, valid):
+    ws.dispatch("forge-planner", phase="REPAIR", mode="repair", lifecycle={"spec_work": spec_work})
+    envelope = ok(status="REPAIR_COMMITTED")
+    if assigned is not None:
+        envelope["scope"] = {"assigned": assigned}
+    out = ws.finish(envelope)
+    assert out["status"] == ("FINISHED" if valid else "INVALID"), out
+
+
+def shape_ready(**fields):
+    envelope = ok(status="SHAPE_READY", spec_needed=False, spec_reason="a rename", scope={"assigned": ["src/**"]})
+    envelope.update(fields)
+    return {k: v for k, v in envelope.items() if v is not None}
+
+
+# @spec SPOKE-PROTO-FIN-021
+@pytest.mark.parametrize("fields", [
+    {"spec_needed": None}, {"spec_needed": "no"}, {"spec_needed": 0},
+    {"spec_reason": None}, {"spec_reason": ""}, {"spec_reason": "two\nlines"}, {"spec_reason": 3},
+    {"scope": None}, {"scope": {}}, {"scope": {"assigned": "src/**"}}, {"scope": {"assigned": [1]}},
+    {"scope": {"assigned": []}}, {"scope": {"assigned": ["tests/**"]}}, {"scope": {"assigned": ["docs/intent/**"]}},
+])
+def test_bad_shape_ready_envelope_is_invalid(ws, fields):
+    ws.dispatch("forge-planner")
+    out = ws.finish(shape_ready(**fields))
+    assert out["status"] == "INVALID" and out["problems"]
+
+
+# @spec SPOKE-PROTO-FIN-021
+@pytest.mark.parametrize("fields", [
+    {},
+    {"spec_needed": True, "scope": {"assigned": []}},
+    {"spec_needed": True, "scope": {"assigned": ["tests/**", "docs/intent/**"]}},
+], ids=["skip", "spec-empty", "spec-any-pattern"])
+def test_good_shape_ready_envelope_finishes(ws, fields):
+    ws.dispatch("forge-planner")
+    assert ws.finish(shape_ready(**fields))["status"] == "FINISHED"
+
+
+# @spec SPOKE-PROTO-FIN-014
+def test_council_ruling_may_route_to_spec_writer(ws):
+    ws.dispatch("forge-council")
+    ruling = valid_ruling(ws.sd)
+    ruling["options"][0]["route_to"] = ruling["route_to"] = ["forge-planner", "forge-spec-writer"]
+    assert ws.finish(ok(status="COUNCIL_RULING", ruling=ruling))["status"] == "FINISHED"

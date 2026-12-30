@@ -25,6 +25,7 @@ from conftest import (
     git,
     head,
     holder_args,
+    load_module,
     read_state,
     run_script,
     set_origin,
@@ -34,6 +35,8 @@ from conftest import (
 
 PHASE_AGENT = {
     "RECON": ("forge-scout", "PRE_PLAN"),
+    "SHAPE": ("forge-planner", "shape"),
+    "PLAN": ("forge-spec-writer", "naive"),
     "POST_PLAN": ("forge-verifier", "POST_PLAN"),
     "PRE_QA": ("forge-verifier", "PRE_QA"),
     "QA_SKEL": ("forge-qa", "skeleton"),
@@ -70,7 +73,20 @@ class Router:
         return self.last
 
     def start(self):
-        return self.run({"type": "start"})
+        """Start, answering a SHAPE dispatch so a build lands on its first planning dispatch."""
+        return self.shape(self.run({"type": "start"}))
+
+    def shape(self, decision, spec_needed=True):
+        """Return a SHAPE dispatch's SHAPE_READY and approve it; any other decision passes through."""
+        if decision["action"] != "dispatch" or decision["phase"] != "SHAPE":
+            return decision
+        (self.sd / "shape.md").write_text("Approach: change src/.\n")
+        decision = self.result("SHAPE_READY", spec_needed=spec_needed, spec_reason="new behavior",
+                               scope={"assigned": ["src/**"]})
+        if decision["action"] == "pause":
+            decision = self.user("approve")
+        self.last = decision
+        return decision
 
     def result(self, status, head_sha=None, **fields):
         d = self.state()["lifecycle"]["dispatched"]
@@ -175,12 +191,12 @@ def test_event_from_file(r, tmp_path):
     event = tmp_path / "event.json"
     event.write_text(json.dumps({"type": "start"}))
     res = run_script("next_step.py", "--workstream", "feat-demo", *holder_args(), "--event", event, cwd=r.wt)
-    assert dispatches(res.json, "forge-planner", "naive")
+    assert dispatches(res.json, "forge-planner", "shape")
 
 
 # @spec ROUTE-CLI-003
 def test_event_from_stdin(r):
-    assert dispatches(r.start(), "forge-planner", "naive")
+    assert dispatches(r.run({"type": "start"}), "forge-planner", "shape")
 
 
 # @spec ROUTE-CLI-004
@@ -427,7 +443,7 @@ def test_no_mode_routes_as_collab(r):
     # Keys of an older config are not modes; only a missing mode decides the routing.
     state["config"].update(repo_mode="LID", plan_mode="auto", collaborative=False, council_auto_resolve=True)
     write_state(r.sp, state)
-    assert dispatches(r.start(), "forge-planner", "strict")
+    assert dispatches(r.start(), "forge-spec-writer", "strict")
     assert pauses(r.result("STAGE_COMPLETE"), "plan_approval")
     r.patch(scope_manifest={"assigned": ["src/**"], "completed": [], "remaining": ["src/**"]})
     r.goto("POST_PLAN")
@@ -450,7 +466,7 @@ def test_mode_switch_approves_stage_pause(r, mode):
     lc = r.state()["lifecycle"]
     assert lc["awaiting"] is None and lc["dispatched"] is None
     decision = r.run()
-    assert dispatches(decision, "forge-planner", "auto") and decision["phase"] == "PLAN_S2"
+    assert dispatches(decision, "forge-spec-writer", "auto") and decision["phase"] == "PLAN_S2"
 
 
 # @spec ROUTE-MODE-003
@@ -585,7 +601,7 @@ def test_revise_keeps_replaced_planner_mode(r, first, switched, planner_mode):
     assert pauses(r.result("READY_FOR_QA", scope={"assigned": ["src/**"]}), "plan_approval")
     assert mode_set(r.mode(switched), switched)
     decision = r.user("revise", notes="split the parser")
-    assert dispatches(decision, "forge-planner", planner_mode) and decision["phase"] == "PLAN_S4"
+    assert dispatches(decision, "forge-spec-writer", planner_mode) and decision["phase"] == "PLAN_S4"
 
 
 # ------------------------------------------------------------------ re-derivation
@@ -772,7 +788,7 @@ def with_context_refs(r, refs):
 def test_plan_revise_keeps_context_refs(r):
     r.patch(identity={"issue": "https://github.com/acme/widgets/issues/1"})
     r.start()
-    previous = r.result("OK")["invoke"]["context_refs"]
+    previous = r.shape(r.result("OK"))["invoke"]["context_refs"]
     r.result("READY_FOR_QA", scope={"assigned": ["src/**"]})
     revised = r.user("revise", notes="split the parser")
     assert previous and keeps_refs(revised["invoke"]["context_refs"], previous), revised["invoke"]
@@ -990,6 +1006,8 @@ def test_status_outside_phase_table_rejected(r, phase, queue_agent, status):
     ("strict-PLAN_S1", "READY_FOR_QA"), ("strict-PLAN_S3", "READY_FOR_QA"), ("strict-PLAN_S4", "STAGE_COMPLETE"),
     ("auto-PLAN_S1", "STAGE_COMPLETE"), ("draft", "REPORT_SENT"), ("send", "REPORT_DRAFTED"),
     ("planner", "HUMAN_CODE_CHANGE_REQUESTED"), ("planner-repair", "HUMAN_CODE_CHANGE_REQUESTED"),
+    ("spec-writer", "HUMAN_CODE_CHANGE_REQUESTED"), ("spec-writer-repair", "HUMAN_CODE_CHANGE_REQUESTED"),
+    ("spec-writer-repair", "CONTRACT_MISMATCH"), ("planner-repair", "CONTRACT_MISMATCH"),
     ("dev-repair", "CONTRACT_MISMATCH"),
 ])
 def test_status_excluded_by_agent_or_mode(r, case, status):
@@ -1009,9 +1027,11 @@ def test_status_excluded_by_agent_or_mode(r, case, status):
         r.result("REPORT_DRAFTED")
         r.user("approve")
     elif case == "planner":
+        r.run({"type": "start"})
+    elif case == "spec-writer":
         r.start()
     else:
-        place(r, "REPAIR", "forge-planner" if case == "planner-repair" else "forge-dev")
+        place(r, "REPAIR", "forge-" + case.removesuffix("-repair"))
     unchanged_stop(r, lambda: r.result(status, escalation=ESCALATION))
 
 
@@ -1053,7 +1073,7 @@ def test_accepted_envelope_bookkeeping(r):
     r.result("READY_FOR_QA", scope={"assigned": ["src/**"]})
     lc = r.state()["lifecycle"]
     assert lc["dispatched"] is None
-    assert (lc["last_agent"], lc["last_status"]) == ("forge-planner", "READY_FOR_QA")
+    assert (lc["last_agent"], lc["last_status"]) == ("forge-spec-writer", "READY_FOR_QA")
 
 
 # @spec ROUTE-ENV-007
@@ -1098,7 +1118,7 @@ def test_agent_error_stops(r):
     assert stops(decision, "AGENT_ERROR") and "pytest not installed" in decision["detail"]
     after = r.state()
     assert after["lifecycle"]["dispatched"] is None
-    assert (after["lifecycle"]["last_agent"], after["lifecycle"]["last_status"]) == ("forge-planner", "ERROR")
+    assert (after["lifecycle"]["last_agent"], after["lifecycle"]["last_status"]) == ("forge-spec-writer", "ERROR")
     for key in ["anchors", "scope_manifest", "blockers", "approvals", "council_decisions"]:
         assert after[key] == before[key]
     assert after["lifecycle"]["current_phase"] == before["lifecycle"]["current_phase"]
@@ -1157,15 +1177,15 @@ def test_start_with_issue_goes_to_recon(r):
 def test_start_without_issue(r, repo_mode, mode, phase, planner_mode):
     set_mode(r, repo_mode=repo_mode, mode=mode)
     decision = r.start()
-    assert dispatches(decision, "forge-planner", planner_mode) and decision["phase"] == phase
+    assert dispatches(decision, "forge-spec-writer", planner_mode) and decision["phase"] == phase
 
 
 # @spec ROUTE-BUILD-002
 def test_recon_ok_goes_to_planning_with_brief(r):
     r.patch(identity={"issue": "https://github.com/acme/widgets/issues/1"})
     r.start()
-    decision = r.result("OK")
-    assert dispatches(decision, "forge-planner", "naive")
+    decision = r.shape(r.result("OK"))
+    assert dispatches(decision, "forge-spec-writer", "naive")
     assert str(r.sd / "scout") in decision["invoke"]["context_refs"]
 
 
@@ -1175,7 +1195,7 @@ def test_strict_stage_complete(r):
     r.start()
     assert pauses(r.result("STAGE_COMPLETE"), "plan_approval")
     decision = r.user("approve")
-    assert dispatches(decision, "forge-planner", "strict") and decision["phase"] == "PLAN_S2"
+    assert dispatches(decision, "forge-spec-writer", "strict") and decision["phase"] == "PLAN_S2"
     assert decision["invoke"]["stage"] == "LID-S2"
 
 
@@ -1186,7 +1206,7 @@ def test_stage_complete_without_stage_approval(r, mode):
     r.start()  # a strict dispatch, then the mode changes while it runs
     set_mode(r, mode=mode)
     decision = r.result("STAGE_COMPLETE")
-    assert dispatches(decision, "forge-planner", "auto") and decision["phase"] == "PLAN_S2"
+    assert dispatches(decision, "forge-spec-writer", "auto") and decision["phase"] == "PLAN_S2"
 
 
 # @spec ROUTE-BUILD-004
@@ -1194,7 +1214,7 @@ def test_stage_complete_collab_plan_pauses(r):
     set_mode(r, repo_mode="LID", mode="collab-plan")
     r.start()
     assert pauses(r.result("STAGE_COMPLETE"), "plan_approval")
-    assert dispatches(r.user("approve"), "forge-planner", "strict")
+    assert dispatches(r.user("approve"), "forge-spec-writer", "strict")
 
 
 # @spec ROUTE-BUILD-005
@@ -1246,7 +1266,7 @@ def test_plan_revise(r):
     r.start()
     r.result("READY_FOR_QA", scope={"assigned": ["src/**"]})
     decision = r.user("revise", notes="split the parser")
-    assert dispatches(decision, "forge-planner", "naive") and decision["phase"] == "PLAN"
+    assert dispatches(decision, "forge-spec-writer", "naive") and decision["phase"] == "PLAN"
     assert "split the parser" in json.dumps(decision["invoke"]["notes"])
 
 
@@ -1416,9 +1436,9 @@ def test_verify_final_gate_passes(r):
 
 
 # @spec ROUTE-BUILD-018, ROUTE-BUILD-038
-def test_verify_final_gate_covers_planner_commits(r):
+def test_verify_final_gate_covers_spec_writer_commits(r):
     r.start()
-    r.spoke_commit({"src/stray.py": "planner wrote production code\n"})
+    r.spoke_commit({"src/stray.py": "spec writer wrote production code\n"})
     r.result("READY_FOR_QA", scope={"assigned": ["src/**"]})
     r.user("approve")
     r.goto("VERIFY_FINAL")
@@ -1891,7 +1911,7 @@ def test_publish_requires_both_passes(r, only):
 
 BLOCKERS = [
     # kind, phase, raising agent, resume phase, panel
-    ("CONCERNS", "PLAN", "forge-planner", "PLAN", ["pm", "architect", "critic"]),
+    ("CONCERNS", "PLAN", "forge-spec-writer", "PLAN", ["pm", "architect", "critic"]),
     ("TEST_CHANGE_REQUESTED", "DEV_FULL", "forge-dev", "DEV_FULL", ["senior-dev", "architect"]),
     ("CONTRACT_MISMATCH", "DEV_FULL", "forge-dev", "DEV_FULL", ["senior-dev", "architect"]),
     ("CONTRACT_MISMATCH", "QA_FULL", "forge-qa", "QA_FULL", ["senior-dev", "architect"]),
@@ -2030,11 +2050,11 @@ def test_council_signoff_reject(r):
 def test_concerns_ruling_redispatches_planning(r):
     r.patch(identity={"issue": "https://github.com/acme/widgets/issues/1"})
     r.start()
-    blocked = r.result("OK")["invoke"]["context_refs"]
+    blocked = r.shape(r.result("OK"))["invoke"]["context_refs"]
     r.result("CONCERNS", escalation={"details": "CONCERNS details"})
     r.result("COUNCIL_RULING", ruling=ruling())
     decision = r.user("approve", option="B")
-    assert dispatches(decision, "forge-planner", "naive") and decision["phase"] == "PLAN"
+    assert dispatches(decision, "forge-spec-writer", "naive") and decision["phase"] == "PLAN"
     assert decision["invoke"]["context_refs"] == [*blocked, "council/matrix.md"]
     assert DELTA_B in json.dumps(decision["invoke"]["notes"])
 
@@ -2203,10 +2223,10 @@ def test_blocker_in_repair_queues_its_repairs_first(r):
 # @spec ROUTE-BLK-024
 @pytest.mark.parametrize("assigned, completed, remaining", [(["a/**", "c/**"], ["a/**"], ["c/**"]),
                                                             ([], [], [])])
-def test_planner_repair_replaces_scope(r, assigned, completed, remaining):
+def test_spec_writer_repair_replaces_scope(r, assigned, completed, remaining):
     r.patch(scope_manifest={"assigned": ["a/**", "b/**"], "completed": ["a/**", "b/**"], "remaining": []},
             blockers=[blocker("blk-1", "CHANGES_REQUESTED", "forge-reviewer", "REVIEW_INTERNAL")])
-    r.goto("REPAIR", repair_queue=[item("forge-planner", "rework the plan", "blk-1"),
+    r.goto("REPAIR", repair_queue=[item("forge-spec-writer", "rework the plan", "blk-1"),
                                    item("forge-dev", "fix the code", "blk-1")], resume_phase="VERIFY_FINAL")
     r.spoke_commit({"docs/plan.md": "revised plan\n"})
     assert dispatches(r.result("REPAIR_COMMITTED", scope={"assigned": assigned}), "forge-dev", "repair")
@@ -2489,7 +2509,7 @@ def test_user_caused_redispatch_restarts_count(r):
     r.result("READY_FOR_QA", scope={"assigned": ["src/**"]})
     r.patch(lifecycle={"attempts": {"PLAN": 3}})
     decision = r.user("revise", notes="again")
-    assert dispatches(decision, "forge-planner")
+    assert dispatches(decision, "forge-spec-writer")
     assert r.state()["lifecycle"]["attempts"]["PLAN"] == 1
 
 
@@ -3031,7 +3051,7 @@ def with_notes(r, notes):
 def test_build_047_ready_for_qa_sets_plan_input(r):
     r.patch(identity={"issue": "https://github.com/acme/widgets/issues/1"})
     r.start()
-    r.result("OK")
+    r.shape(r.result("OK"))
     dispatch_id = r.state()["lifecycle"]["dispatched"]["dispatch_id"]
     r.result("READY_FOR_QA", scope={"assigned": ["src/**"]})
     assert r.state()["lifecycle"]["plan_input"] == str(r.sd / "envelopes" / f"{dispatch_id}.json")
@@ -3137,3 +3157,462 @@ def test_blk_027_leave_open_keeps_blocked_notes_before_instruction(study):
     notes = study.user("leave_open", notes="keep both designs")["invoke"]["notes"]
     assert notes.startswith("the original ask\n") and notes.endswith("\nkeep both designs")
     assert "recommend" in notes.lower()
+
+
+# ------------------------------------------------------------- shaping and spec writer
+
+
+def at_shape(r, **config):
+    if config:
+        set_mode(r, **config)
+    decision = r.run({"type": "start"})
+    assert dispatches(decision, "forge-planner", "shape") and decision["phase"] == "SHAPE"
+    return decision
+
+
+def shape_ready(r, spec_needed=True, assigned=("src/**",), shape="Approach: change src/.\n",
+                reason="new behavior", **fields):
+    """Return the outstanding SHAPE dispatch with SHAPE_READY; shape None leaves shape.md unwritten."""
+    if shape is not None:
+        (r.sd / "shape.md").write_text(shape)
+    fields = {"spec_needed": spec_needed, "spec_reason": reason, "scope": {"assigned": list(assigned)}, **fields}
+    return r.result("SHAPE_READY", **fields)
+
+
+def shaping_approval(r, spec_needed=True, assigned=("src/**",), **config):
+    at_shape(r, **config)
+    decision = shape_ready(r, spec_needed, assigned)
+    assert pauses(decision, "plan_approval"), decision
+    return decision
+
+
+def refs_of(decision):
+    return decision["invoke"]["context_refs"]
+
+
+def listed_once_in_order(refs, *wanted):
+    assert all(refs.count(x) == 1 for x in wanted), (refs, wanted)
+    assert [x for x in refs if x in wanted] == list(wanted), (refs, wanted)
+    return True
+
+
+ISSUE = "https://github.com/acme/widgets/issues/1"
+
+
+# @spec ROUTE-MODE-011
+@pytest.mark.parametrize("spec_needed, agent", [(True, "forge-spec-writer"), (False, "forge-dev")])
+def test_switch_to_delivery_at_shaping_approval_keeps_the_planners_call(r, spec_needed, agent):
+    shaping_approval(r, spec_needed)
+    assert mode_set(r.mode("delivery"), "delivery")
+    assert dispatches(r.run(), agent)
+    assert r.state()["lifecycle"]["spec_work"] is spec_needed
+
+
+# @spec ROUTE-MODE-006
+def test_mode_answer_of_shaping_approval_dispatches_on_the_next_call(r):
+    shaping_approval(r, repo_mode="LID")
+    assert mode_set(r.mode("delivery"), "delivery")
+    lc = r.state()["lifecycle"]
+    assert lc["awaiting"] is None and lc["dispatched"] is None and lc["spec_work"] is True
+    decision = r.run()
+    assert dispatches(decision, "forge-spec-writer", "auto") and decision["phase"] == "PLAN_S1"
+
+
+# @spec ROUTE-DISP-002
+@pytest.mark.parametrize("phase, staged", [("SHAPE", False), ("PLAN", True), ("QA_FULL", True), ("DEV_FULL", True),
+                                           ("POST_PLAN", False)])
+def test_invocation_carries_stage_only_for_committing_agents(r, phase, staged):
+    inv = r.goto(phase)["invoke"]
+    assert ("stage" in inv) is staged, inv
+
+
+# @spec ROUTE-DISP-009
+@pytest.mark.parametrize("agent", ["forge-planner", "forge-spec-writer"])
+def test_task_md_is_first_for_planner_and_spec_writer_repairs_and_shaping(r, agent):
+    task = with_task(r)
+    refs = refs_of(at_shape(r))
+    assert refs[0] == task and refs.count(task) == 1
+    refs = refs_of(r.goto("REPAIR", resume_phase="VERIFY_FINAL", repair_queue=[
+        {"agent": agent, "notes": "fix", "context_refs": ["council/m.md", task]}]))
+    assert refs[0] == task and refs.count(task) == 1
+
+
+# @spec ROUTE-ENV-014
+def test_each_phase_accepts_only_its_statuses():
+    nxt = load_module("next_step")
+    human = "HUMAN_CODE_CHANGE_REQUESTED"
+    planning = {"STAGE_COMPLETE", "READY_FOR_QA", "CONCERNS"}
+    build = {"CONTRACT_MISMATCH", human}
+    expected = {
+        "RECON": {"OK"}, "PR_FETCH": {"OK"}, "PROPOSE": {"PROPOSAL_READY", "CONCERNS"},
+        "SHAPE": {"SHAPE_READY", "CONCERNS"}, "PLAN": {"READY_FOR_QA", "CONCERNS"},
+        "POST_PLAN": {"PASS", "AUDIT_FAILED"}, "POST_QA": {"PASS", "AUDIT_FAILED"},
+        "PRE_QA": {"PARTIAL_REMAINING", "NOTHING_REMAINING"}, "PRE_DEV": {"PARTIAL_REMAINING", "NOTHING_REMAINING"},
+        "QA_SKEL": {"SKELETON_COMMITTED"} | build, "QA_FULL": {"TESTS_COMMITTED"} | build,
+        "DEV_STUB": {"STUBS_COMMITTED", "TEST_CHANGE_REQUESTED"} | build,
+        "DEV_FULL": {"IMPLEMENTATION_COMPLETE", "TEST_CHANGE_REQUESTED"} | build,
+        "VERIFY_FINAL": {"PASS", "AUDIT_FAILED", "TESTS_FAILED"},
+        "REVIEW_INTERNAL": {"REVIEW_APPROVED", "CHANGES_REQUESTED"},
+        "PUBLISH": {"PUBLISHED", "MERGE_READY", "MERGE_BLOCKED", "PUBLISH_REFUSED"},
+        "CI_WATCH": {"CI_GREEN", "CI_FAILED", "CI_NONE"}, "REPORT": {"REPORT_DRAFTED", "REPORT_SENT"},
+        "RECONCILE": {"PASS"}, "COUNCIL": {"COUNCIL_RULING"}, "REPAIR": {"REPAIR_COMMITTED"} | build,
+        "PR_REVIEW": {"PR_REVIEW_READY"},
+    }
+    agents = {"QA_SKEL": "forge-qa", "QA_FULL": "forge-qa", "REPAIR": "forge-qa", "DEV_STUB": "forge-dev",
+              "DEV_FULL": "forge-dev"}
+    for phase, statuses in expected.items():
+        assert nxt.accepted_statuses(phase, agents.get(phase, "forge-verifier"), None) == statuses, phase
+    for phase in ["PLAN_S1", "PLAN_S2", "PLAN_S3", "PLAN_S4"]:
+        got = nxt.accepted_statuses(phase, "forge-verifier", None)
+        assert got == planning - ({"STAGE_COMPLETE"} if phase == "PLAN_S4" else set()), phase
+
+
+# @spec ROUTE-ENV-004
+def test_planner_result_with_a_moved_head_sha_is_envelope_invalid(r):
+    at_shape(r)
+    r.human_commit({"src/h.py": "h\n"})
+    unchanged_stop(r, lambda: shape_ready(r))
+
+
+# @spec ROUTE-ENV-005
+@pytest.mark.parametrize("agent, valid", [("forge-spec-writer", True), ("forge-planner", True),
+                                          ("forge-verifier", False)])
+def test_council_route_to_agents(r, agent, valid):
+    raise_blocker(r, "TESTS_FAILED", "VERIFY_FINAL")
+    decision = r.result("COUNCIL_RULING", ruling=ruling([agent]))
+    assert (decision.get("status") != "ENVELOPE_INVALID") is valid, decision
+
+
+# @spec ROUTE-ENV-007
+def test_spec_writer_result_sets_last_known_head(r):
+    r.start()
+    sha = r.spoke_commit({"PLAN.md": "plan\n"})
+    r.result("READY_FOR_QA", head_sha=sha, scope={"assigned": ["src/**"]})
+    assert r.state()["anchors"]["last_known_head_sha"] == sha
+
+
+# @spec ROUTE-BUILD-001
+@pytest.mark.parametrize("issue, phase", [(None, "SHAPE"), (ISSUE, "RECON")])
+def test_build_start_goes_to_recon_with_an_issue_else_shape(r, issue, phase):
+    r.patch(identity={"issue": issue})
+    assert r.run({"type": "start"})["phase"] == phase
+
+
+# @spec ROUTE-BUILD-002
+def test_recon_ok_goes_to_shape_with_scout_in_planner_context(r):
+    r.patch(identity={"issue": ISSUE})
+    r.run({"type": "start"})
+    decision = r.result("OK")
+    assert dispatches(decision, "forge-planner", "shape") and decision["phase"] == "SHAPE"
+    assert str(r.sd / "scout") in refs_of(decision)
+
+
+# @spec ROUTE-SHAPE-001
+def test_shape_always_dispatches_the_planner_in_shape_mode(r):
+    shaping_approval(r)
+    assert dispatches(r.user("revise", notes="narrower"), "forge-planner", "shape")
+    r.result("CONCERNS", escalation={"details": "unclear"})
+    r.result("COUNCIL_RULING", ruling=ruling())
+    decision = r.user("approve", option="A")
+    assert dispatches(decision, "forge-planner", "shape") and decision["phase"] == "SHAPE"
+
+
+# @spec ROUTE-SHAPE-002
+@pytest.mark.parametrize("shape", [None, "", " \n\t\n"], ids=["missing", "empty", "whitespace"])
+def test_shape_ready_without_shape_md_is_envelope_invalid(r, shape):
+    at_shape(r)
+    unchanged_stop(r, lambda: shape_ready(r, shape=shape))
+
+
+# @spec ROUTE-SHAPE-003
+@pytest.mark.parametrize("fields", [
+    {"spec_needed": None}, {"spec_needed": "yes"}, {"spec_needed": 1}, {"spec_reason": None}, {"spec_reason": ""},
+    {"spec_reason": "two\nlines"}, {"spec_reason": 4},
+])
+def test_shape_ready_with_bad_spec_call_is_envelope_invalid(r, fields):
+    at_shape(r)
+    unchanged_stop(r, lambda: shape_ready(r, **fields))
+
+
+# @spec ROUTE-SHAPE-004
+@pytest.mark.parametrize("spec_needed, scope", [
+    (True, None), (True, {}), (True, {"assigned": "src/**"}), (True, {"assigned": [1]}), (False, {"assigned": []}),
+    (False, {"assigned": ["src/**", "tests/**"]}), (False, {"assigned": ["docs/intent/**"]}),
+    (False, {"assigned": ["PLAN.md"]}),
+])
+def test_shape_ready_with_bad_scope_is_envelope_invalid(r, spec_needed, scope):
+    at_shape(r)
+    unchanged_stop(r, lambda: shape_ready(r, spec_needed, scope=scope))
+
+
+# @spec ROUTE-SHAPE-004
+def test_shape_ready_scope_check_uses_workstream_test_patterns(r):
+    at_shape(r, test_patterns=["checks/**"])
+    unchanged_stop(r, lambda: shape_ready(r, False, ["checks/**"]))
+    assert pauses(shape_ready(r, False, ["tests/**"]), "plan_approval")
+
+
+# @spec ROUTE-SHAPE-005
+def test_shape_ready_with_files_touched_is_envelope_invalid(r):
+    at_shape(r)
+    unchanged_stop(r, lambda: shape_ready(r, files_touched=["src/a.py"]))
+
+
+# @spec ROUTE-SHAPE-006
+def test_shape_ready_sets_assigned_scope(r):
+    shaping_approval(r, assigned=["src/**", "tests/**"])
+    assert r.state()["scope_manifest"]["assigned"] == ["src/**", "tests/**"]
+
+
+# @spec ROUTE-SHAPE-007
+@pytest.mark.parametrize("spec_needed, agent, phase", [(True, "forge-spec-writer", "PLAN"),
+                                                       (False, "forge-dev", "DEV_FULL")])
+def test_delivery_applies_the_spec_call_without_pausing(r, spec_needed, agent, phase):
+    at_shape(r, mode="delivery")
+    decision = shape_ready(r, spec_needed)
+    assert dispatches(decision, agent) and decision["phase"] == phase
+    assert r.state()["lifecycle"]["spec_work"] is spec_needed
+
+
+# @spec ROUTE-SHAPE-008
+@pytest.mark.parametrize("repo_mode, work", [("LID", "LID"), ("NAIVE", "PLAN.md")])
+def test_shape_ready_pauses_plan_approval_with_the_shaping_payload(r, repo_mode, work):
+    decision = shaping_approval(r, repo_mode=repo_mode)
+    payload = r.state()["lifecycle"]["awaiting"]["payload"]
+    assert (payload["shape"], payload["spec_needed"], payload["spec_reason"], payload["skip_refused"]) \
+        == (True, True, "new behavior", None)
+    assert set(decision["options"]) == {"approve", "revise"}
+    assert str(r.sd / "shape.md") in decision["context_refs"]
+    assert "new behavior" in decision["question"] and work in decision["question"]
+
+
+# @spec ROUTE-SHAPE-021
+@pytest.mark.parametrize("assigned, named", [
+    (["src/**", "tests/**", "docs/intent/**"], ["tests/**", "docs/intent/**"]),
+    ([], ["empty"]),
+])
+def test_shaping_payload_says_why_skip_is_refused(r, assigned, named):
+    decision = shaping_approval(r, assigned=assigned)
+    refused = r.state()["lifecycle"]["awaiting"]["payload"]["skip_refused"]
+    assert isinstance(refused, str) and "\n" not in refused and refused in decision["question"]
+    assert all(x in refused for x in named) and "src/**" not in refused
+
+
+# @spec ROUTE-REDO-002
+def test_outstanding_shape_dispatch_is_returned_again(r):
+    at_shape(r)
+    first = r.state()["lifecycle"]["invoke"]
+    again = r.run()
+    assert dispatches(again, "forge-planner", "shape") and again["phase"] == "SHAPE"
+    assert again["invoke"] == first
+
+
+# @spec ROUTE-REDO-001
+@pytest.mark.parametrize("assigned", [["src/**"], ["src/**", "tests/**"]], ids=["skip-allowed", "skip-refused"])
+def test_pending_shaping_approval_is_returned_again(r, assigned):
+    first = shaping_approval(r, assigned=assigned)
+    awaiting = r.state()["lifecycle"]["awaiting"]
+    assert awaiting["payload"]["shape"] is True
+    again = r.run()
+    assert pauses(again, "plan_approval")
+    assert all(again[k] == first[k] for k in ("question", "options", "context_refs"))
+    assert r.state()["lifecycle"]["awaiting"] == awaiting
+
+
+# @spec ROUTE-SHAPE-009
+@pytest.mark.parametrize("proposed, option, spec_work", [
+    (True, None, True), (False, None, False), (False, "spec", True), (True, "skip", False),
+    (True, "spec", True), (False, "skip", False),
+])
+def test_approve_applies_the_chosen_or_proposed_spec_call(r, proposed, option, spec_work):
+    shaping_approval(r, proposed)
+    decision = r.user("approve", option=option)
+    assert dispatches(decision, "forge-spec-writer" if spec_work else "forge-dev")
+    assert r.state()["lifecycle"]["spec_work"] is spec_work
+
+
+# @spec ROUTE-SHAPE-010
+@pytest.mark.parametrize("assigned, option, named", [
+    (["src/**"], "maybe", []), ([], "skip", []),
+    (["src/**", "tests/**", "PLAN.md"], "skip", ["tests/**", "PLAN.md"]),
+])
+def test_unknown_option_or_refused_skip_is_event_invalid(r, assigned, option, named):
+    shaping_approval(r, assigned=assigned)
+    unchanged_stop(r, lambda: r.user("approve", option=option), "EVENT_INVALID")
+    detail = r.last["detail"]
+    assert all(x in detail for x in named), detail
+
+
+# @spec ROUTE-SHAPE-011
+def test_revise_of_shaping_approval_redispatches_shape_with_notes(r):
+    shaping_approval(r)
+    decision = r.user("revise", notes="keep the parser")
+    assert dispatches(decision, "forge-planner", "shape") and decision["phase"] == "SHAPE"
+    assert "keep the parser" in decision["invoke"]["notes"]
+
+
+# @spec ROUTE-SHAPE-012
+@pytest.mark.parametrize("option, spec_work", [("spec", True), ("skip", False)])
+def test_applying_the_spec_call_records_spec_work(r, option, spec_work):
+    shaping_approval(r)
+    assert r.state()["lifecycle"].get("spec_work") is None
+    r.user("approve", option=option)
+    assert r.state()["lifecycle"]["spec_work"] is spec_work
+
+
+# @spec ROUTE-SHAPE-013
+def test_mode_event_outside_the_shaping_approval_leaves_spec_work(r):
+    shaping_approval(r)
+    r.mode("collab-plan")  # keeps the pause
+    assert r.state()["lifecycle"].get("spec_work") is None
+    r.user("approve", option="skip")
+    r.mode("delivery")
+    assert r.state()["lifecycle"]["spec_work"] is False
+
+
+# @spec ROUTE-SHAPE-014
+@pytest.mark.parametrize("repo_mode, phase", [("LID", "PLAN_S1"), ("NAIVE", "PLAN")])
+def test_spec_work_goes_to_the_first_planning_phase(r, repo_mode, phase):
+    shaping_approval(r, repo_mode=repo_mode)
+    decision = r.user("approve")
+    assert dispatches(decision, "forge-spec-writer") and decision["phase"] == phase
+
+
+# @spec ROUTE-SHAPE-015
+def test_no_spec_work_sets_the_build_scope_and_goes_to_dev_full(r):
+    r.patch(scope_manifest={"assigned": [], "completed": ["old/**"], "remaining": ["old/**"]})
+    shaping_approval(r, False, ["src/**", "lib/**"])
+    decision = r.user("approve")
+    assert dispatches(decision, "forge-dev", "full") and decision["phase"] == "DEV_FULL"
+    assert decision["invoke"]["assigned_scope"] == ["src/**", "lib/**"]
+    state = r.state()
+    assert state["anchors"]["plan_base_sha"] == head(r.wt)
+    assert state["scope_manifest"] == {"assigned": ["src/**", "lib/**"], "completed": [],
+                                       "remaining": ["src/**", "lib/**"]}
+    assert state["lifecycle"]["two_pass"] is False
+
+
+# @spec ROUTE-SHAPE-016
+@pytest.mark.parametrize("lifecycle", [{}, {"spec_work": None}], ids=["absent", "null"])
+def test_unset_spec_work_routes_as_true(r, lifecycle):
+    (r.sd / "shape.md").write_text("shape\n")
+    decision = r.goto("DEV_FULL", **lifecycle)
+    assert str(r.sd / "shape.md") not in refs_of(decision)
+    repair = r.goto("REPAIR", resume_phase="VERIFY_FINAL",
+                    repair_queue=[item("forge-planner", "fix", "blk-1")])
+    assert dispatches(repair, "forge-planner", "repair")
+    unchanged_stop(r, lambda: r.result("REPAIR_COMMITTED", scope={"assigned": ["src/**"]}))
+
+
+# @spec ROUTE-SHAPE-017
+def test_planner_context_lists_shape_md_once_after_task_md(r):
+    task = with_task(r)
+    shape = str(r.sd / "shape.md")
+    shaping_approval(r)
+    assert listed_once_in_order(refs_of(r.user("revise", notes="again")), task, shape)
+    assert pauses(shape_ready(r), "plan_approval")
+    assert listed_once_in_order(refs_of(r.user("revise", notes="once more")), task, shape)
+    repair = r.goto("REPAIR", resume_phase="VERIFY_FINAL", repair_queue=[item("forge-planner", "fix", "blk-1")])
+    assert listed_once_in_order(refs_of(repair), task, shape)
+
+
+# @spec ROUTE-SHAPE-018
+def test_spec_writer_context_lists_task_scout_and_shape_in_order(r):
+    task = with_task(r)
+    r.patch(identity={"issue": ISSUE})
+    r.run({"type": "start"})
+    decision = r.shape(r.result("OK"))
+    wanted = (task, str(r.sd / "scout"), str(r.sd / "shape.md"))
+    assert dispatches(decision, "forge-spec-writer")
+    assert listed_once_in_order(refs_of(decision), *wanted)
+    r.result("READY_FOR_QA", scope={"assigned": ["src/**"]})
+    assert listed_once_in_order(refs_of(r.user("revise", notes="split")), *wanted)
+
+
+# @spec ROUTE-SHAPE-019
+def test_dev_context_lists_task_and_shape_without_spec_work(r):
+    task = with_task(r)
+    shape = str(r.sd / "shape.md")
+    shaping_approval(r, False)
+    assert listed_once_in_order(refs_of(r.user("approve")), task, shape)
+    repair = r.goto("REPAIR", resume_phase="VERIFY_FINAL", repair_queue=[
+        {"agent": "forge-dev", "notes": "fix", "context_refs": [shape]}])
+    refs = refs_of(repair)
+    assert refs.count(task) == 1 and refs.count(shape) == 1
+
+
+# @spec ROUTE-SHAPE-020
+@pytest.mark.parametrize("phase", ["REVIEW_INTERNAL", "RECONCILE"])
+def test_reviewer_and_reconcile_context_list_shape_without_spec_work(r, phase):
+    task = with_task(r)
+    shape = r.sd / "shape.md"
+    shape.write_text("shape\n")
+    r.patch(anchors={"verifier_pass_sha": head(r.wt)})
+    refs = refs_of(r.goto(phase, spec_work=False))
+    assert refs.count(str(shape)) == 1
+    if phase == "REVIEW_INTERNAL":
+        assert listed_once_in_order(refs, task, str(shape))
+
+
+# @spec ROUTE-BLK-002
+@pytest.mark.parametrize("phase", ["SHAPE", "PLAN"])
+def test_concerns_records_the_blocked_phase_as_resume_phase(r, phase):
+    raise_blocker(r, "CONCERNS", phase)
+    assert r.state()["lifecycle"]["resume_phase"] == phase
+
+
+# @spec ROUTE-BLK-009
+def test_concerns_ruling_redispatches_shape(r):
+    blocked = refs_of(at_shape(r))
+    r.result("CONCERNS", escalation={"details": "unclear"})
+    r.result("COUNCIL_RULING", ruling=ruling())
+    decision = r.user("approve", option="B")
+    assert dispatches(decision, "forge-planner", "shape") and decision["phase"] == "SHAPE"
+    assert refs_of(decision) == [*blocked, "council/matrix.md"]
+    assert DELTA_B in decision["invoke"]["notes"]
+
+
+# @spec ROUTE-BLK-013
+def test_review_findings_queue_one_repair_per_agent_in_order(r):
+    routes = ["forge-dev", "forge-qa", "forge-spec-writer", "forge-planner", "forge-dev"]
+    assert pauses(review_findings(r, routes), "findings_signoff")
+    assert [i["agent"] for i in r.state()["lifecycle"]["repair_queue"]] \
+        == ["forge-planner", "forge-spec-writer", "forge-qa", "forge-dev"]
+
+
+# @spec ROUTE-BLK-014
+def test_spec_writer_and_planner_findings_need_signoff(r):
+    decision = review_findings(r, ["forge-spec-writer", "forge-planner", "forge-dev"])
+    assert pauses(decision, "findings_signoff")
+    assert "fix for forge-spec-writer" in json.dumps(decision) and "fix for forge-planner" in json.dumps(decision)
+    after = r.user("approve")
+    assert dispatches(after, "forge-planner", "repair") and after["phase"] == "REPAIR"
+
+
+# @spec ROUTE-BLK-014
+def test_spec_writer_finding_alone_needs_signoff(r):
+    assert pauses(review_findings(r, ["forge-spec-writer"]), "findings_signoff")
+    assert dispatches(r.user("approve"), "forge-spec-writer", "repair")
+
+
+# @spec ROUTE-BLK-028
+def test_planner_repair_scope_without_spec_work_keeps_the_resume_phase(r):
+    r.patch(scope_manifest={"assigned": ["a/**", "b/**"], "completed": ["a/**", "b/**"], "remaining": []},
+            lifecycle={"spec_work": False})
+    r.goto("REPAIR", resume_phase="VERIFY_FINAL", repair_queue=[
+        item("forge-planner", "reshape", "blk-1"), item("forge-dev", "build it", "blk-1")])
+    assert dispatches(r.result("REPAIR_COMMITTED", scope={"assigned": ["a/**", "c/**"]}), "forge-dev", "repair")
+    state = r.state()
+    assert state["scope_manifest"] == {"assigned": ["a/**", "c/**"], "completed": ["a/**"], "remaining": ["c/**"]}
+    assert state["lifecycle"]["resume_phase"] == "VERIFY_FINAL"
+
+
+# @spec ROUTE-BLK-029
+@pytest.mark.parametrize("spec_work, assigned", [
+    (True, ["src/**"]), (False, []), (False, "src/**"), (False, [1]), (False, ["src/**", "tests/**"]),
+    (False, ["docs/intent/**"]),
+])
+def test_planner_repair_scope_that_is_not_allowed_is_envelope_invalid(r, spec_work, assigned):
+    r.patch(lifecycle={"spec_work": spec_work})
+    r.goto("REPAIR", resume_phase="VERIFY_FINAL", repair_queue=[item("forge-planner", "reshape", "blk-1")])
+    unchanged_stop(r, lambda: r.result("REPAIR_COMMITTED", scope={"assigned": assigned}))

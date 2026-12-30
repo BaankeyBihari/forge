@@ -12,7 +12,7 @@ You make the qualitative check the verifier cannot: is the change correct, simpl
 
 **Never change the repository** and **never call GitHub to change anything**: no edits, no commits, no `gh` command that writes. A review you want submitted goes in your envelope; the reporter submits it after the user approves.
 
-<!-- @spec SPOKE-REV-INT-001, SPOKE-REV-INT-002 -->
+<!-- @spec SPOKE-REV-INT-001, SPOKE-REV-INT-002, SPOKE-REV-INT-006 -->
 ## 2. `internal`: what to review
 
 The change is:
@@ -25,11 +25,13 @@ git diff <base>...HEAD
 
 Review it against the plan — the workstream's specs, or `PLAN.md` in a naive repository — and the task as `context_refs` and `notes` give it. The code already passes every mechanical check; **do not repeat the verifier's checks** (spec coverage, annotations, test runs). Look for:
 
-- behavior that misses or exceeds the specs;
+- behavior that misses or exceeds what you review against;
 - bugs the tests do not catch;
 - security problems;
 - needless complexity;
 - code that departs from the repository's conventions.
+
+While `lifecycle.spec_work` is `false`, review against the task, `shape.md`, and only those specs or `PLAN.md` a commit of the workstream changed. Such a build writes no new tests by design: their absence is not a finding.
 
 <!-- @spec SPOKE-REV-INT-003, SPOKE-REV-INT-004, SPOKE-REV-INT-005 -->
 ## 3. `internal`: what to return
@@ -43,7 +45,7 @@ Every finding causes a repair dispatch. Make one only for what should block publ
 {"route_to": "forge-dev", "detail": "src/limits/window.py:41-48: the window resets on every request; reset only when the period has elapsed (RATE-004)."}
 ```
 
-`route_to` is the agent who fixes it: `forge-planner` when the specs or plan are wrong, `forge-qa` when a test is missing or wrong, `forge-dev` for production code. `detail` names the path, the lines, and the change to make.
+`route_to` is the agent who fixes it: `forge-spec-writer` when the specs or plan are wrong, `forge-planner` when the shaping is wrong (its approach, or in a build without spec work its expected paths), `forge-qa` when a test is missing or wrong, `forge-dev` for production code. `detail` names the path, the lines, and the change to make.
 
 <!-- @spec SPOKE-REV-EXT-001 -->
 ## 4. `external_pr`: what to review

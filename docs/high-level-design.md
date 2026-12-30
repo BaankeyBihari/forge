@@ -16,7 +16,8 @@ The **Hub** is the `/forge` skill (the Commander) running in the user's main Cla
 
 | Spoke | Role | Writes |
 |---|---|---|
-| `forge-planner` | Design and specs (LID stages 1–4, or a `PLAN.md` for non-LID repos); in idea and triage workstreams, a proposal | `.lid/**`, `docs/**`, `PLAN.md`; in idea and triage workstreams only `proposal.md` in workstream state |
+| `forge-planner` | Shaping the task into a short plan and deciding whether it needs spec work; in idea and triage workstreams, a proposal | Nothing in the repo; `shape.md` in workstream state, or in idea and triage workstreams `proposal.md` |
+| `forge-spec-writer` | Spec work, when the shaping calls for it: design and specs (LID stages 1–4), or a `PLAN.md` for non-LID repos | `docs/**`, `PLAN.md` |
 | `forge-qa` | Tests (skeletons, full tests, contract repairs) | Test paths; spec markers, set by script |
 | `forge-dev` | Production code (stubs, full implementation) | Production paths; spec markers, set by script; never tests |
 | `forge-verifier` | Mechanical gate: trailers, boundaries, test run, arrow audit, scope delta | Nothing in the repo |
@@ -106,7 +107,7 @@ Read access goes to the scout, write access to the reporter. An adapter's MCP to
 - **Repo-wide knowledge management.** Forge memory is scoped to a workstream and disposed of at closeout. Forge does not promote notes beyond the workstream.
 - **Prompt-behavior evaluation suites.** Correctness of the deterministic scripts is tested; behavioral evals of spoke prompts are out of scope.
 - **Adapters for trackers other than GitHub.** Only the GitHub adapter ships; Jira, other trackers, and MCP-based adapters fit the tracker contract but are not built. Pull requests and CI stay GitHub-only (`gh`).
-- **Bootstrapping linked-intent development.** A repository is planned with LID only when it already has LID structure; otherwise Forge plans with a `PLAN.md`. Adding LID to a repository is the user's job, with their own tools.
+- **Bootstrapping linked-intent development.** A repository is planned with LID only when it already has LID structure; otherwise its spec work, when a change needs any, is a `PLAN.md`. Adding LID to a repository is the user's job, with their own tools.
 - **Autonomous recovery from ambiguous state.** Forge does not guess its way out of drift, dirty trees, or contested locks.
 
 ## Tenets
@@ -133,8 +134,8 @@ reference/                   # CLI-neutral
       scripts -> ../../scripts
     forge-memory/            # load / save episodic memory
       scripts -> ../../scripts
-    forge-planner/  forge-qa/  forge-dev/  forge-verifier/
-    forge-reviewer/ forge-scout/ forge-publisher/ forge-reporter/
+    forge-planner/  forge-spec-writer/ forge-qa/  forge-dev/
+    forge-verifier/ forge-reviewer/ forge-scout/ forge-publisher/ forge-reporter/
     forge-council/           # council orchestration + personas/<persona>.md charters
     forge-github-gh/         # GitHub through gh: tracker adapter, pull requests, CI
       SKILL.md               # index: which role uses which file; rules every gh call shares
@@ -159,7 +160,7 @@ flowchart TB
   hub -- "state + envelope" --> router["next_step.py"]
   router -- "next phase, agent, pause?" --> hub
   hub --> resolve["resolve_state.py"]
-  hub -- dispatch --> spokes["forge-planner · qa · dev · verifier · reviewer<br/>scout · publisher · reporter"]
+  hub -- dispatch --> spokes["forge-planner · spec-writer · qa · dev<br/>verifier · reviewer · scout · publisher · reporter"]
   spokes -- "result envelope" --> hub
   hub -- "on blocker" --> council["forge-council"]
   council --> personas["2–3 persona subagents"]
@@ -172,7 +173,16 @@ flowchart TB
 
 ### Phase flow
 
-Planning runs LID stages 1–4 (or naive planning), either stopping for approval after each stage or chaining until done or blocked. Build runs QA full → Dev full, or a two-pass flow (QA skeletons → Dev stubs → QA full → Dev full, with the verifier recomputing remaining scope after every pass so human commits shrink it). Then final verification, internal review, publish, CI watch, and report. Idea and triage workstreams run recon, a proposal, and the report that files it or comments it, then close, promote, or drop. The complete phase set and transition table live in the router design and are implemented only by `next_step.py`.
+Every build workstream starts with **shaping**: the planner reads the task and the code, writes `shape.md` — the approach and the paths it expects to change — and says whether the change needs spec work, with a one-line reason. Spec work runs only when the repository or the change calls for it:
+
+| Repository | Change | Spec work |
+|---|---|---|
+| LID (detected by `resolve_state.py`) | Purely non-logic: typos, comments, formatting | Skipped |
+| LID | Anything else | LID stages 1–4 |
+| Non-LID | The planner finds a spec convention in the repository's docs, or the change adds or alters behavior | A `PLAN.md` |
+| Non-LID | Trivial | Skipped |
+
+The router decides from the detected repository kind and the planner's call; the user sees the call and its reason when approving the shaping and can reverse it, except that spec work cannot be skipped while the shaping expects to change test or plan paths, which dev may not write. Spec work is the spec writer's: it builds on `shape.md` and runs LID stages 1–4 (or naive planning), either stopping for approval after each stage or chaining until done or blocked. A build with spec work runs QA full → Dev full, or a two-pass flow (QA skeletons → Dev stubs → QA full → Dev full, with the verifier recomputing remaining scope after every pass so human commits shrink it). A build without spec work runs Dev full alone, against the existing tests, and writes no new tests. Then final verification, internal review, publish, CI watch, and report. Review findings and council rulings route each fix to the agent that owns what is wrong: the spec writer for specs or the plan, the planner for the shaping, QA for tests, dev for production code. Idea and triage workstreams run recon, a proposal, and the report that files it or comments it, then close, promote, or drop. The complete phase set and transition table live in the router design and are implemented only by `next_step.py`.
 
 ### Modes
 
@@ -180,12 +190,14 @@ Each workstream runs in one named **mode** that decides where it stops for the u
 
 | Mode | Planning | Code |
 |---|---|---|
-| `delivery` | Chains to the finished plan with no approval | No pauses; council rulings that do not ask for the user are applied |
-| `collab-plan` | Stops after every LID stage | No pauses |
-| `collab-qa` | One approval of the finished plan | Pause to edit after the tests are written |
-| `collab-dev` | One approval of the finished plan | Pause to edit after the code is written |
-| `collab-code` | One approval of the finished plan | Two-pass flow, pausing after skeletons, stubs, and full tests |
-| `collab` | Stops after every LID stage | Two-pass flow, pausing after skeletons, stubs, and full tests |
+| `delivery` | Chains from shaping to the finished plan with no approval; the planner's spec call stands | No pauses; council rulings that do not ask for the user are applied |
+| `collab-plan` | Stops after shaping and after every LID stage | No pauses |
+| `collab-qa` | Approval of the shaping, then one approval of the finished plan | Pause to edit after the tests are written |
+| `collab-dev` | Approval of the shaping, then one approval of the finished plan | Pause to edit after the code is written |
+| `collab-code` | Approval of the shaping, then one approval of the finished plan | Two-pass flow, pausing after skeletons, stubs, and full tests |
+| `collab` | Stops after shaping and after every LID stage | Two-pass flow, pausing after skeletons, stubs, and full tests |
+
+When spec work is skipped there is no plan to approve beyond the shaping, and the build is a single Dev full pass whatever the mode: pauses after tests, skeletons, or stubs do not occur, and a pause after the code is written still does.
 
 Every mode still stops for publishing, for changes to human-authored code beyond what the approved plan covers (in `delivery`, choosing the mode approves the plan), for uncommitted changes, for attempt limits, for council rulings that need the user, and on any error or the kill switch. New workstreams take the default mode from `~/.forge/config.json` (`collab` when unset), or the one named at start; the user switches mode at any time, and the new mode governs every step not yet started. Modes pace build workstreams; an idea or triage workstream stops before anything is filed or posted whatever its mode.
 
@@ -204,7 +216,7 @@ The installer reads `rev` and compares each pinned Claude Code plugin against th
 
 ### Dependencies
 
-- **Required:** the `linked-intent-dev` Claude Code plugin, which the planner follows for LID stages 1–4.
+- **Required:** the `linked-intent-dev` Claude Code plugin, which the spec writer follows for LID stages 1–4.
 - **Provenance only:** upstream sources Forge's Council personas and memory format are adapted from are pinned in `rev` so they can be diffed later; nothing is installed from them.
 
 ## Key Design Decisions
@@ -225,17 +237,20 @@ The installer reads `rev` and compares each pinned Claude Code plugin against th
 | The tracker seam is a tracker index entry plus an adapter skill | A tracker script (`forge_tracker.py`) with one backend per tracker; GitHub hard-coded with no seam; one index of every pluggable capability (trackers, CI, recon sources) | MCP tools are calls only the model can make, so a script seam would leave MCP trackers out. An index entry lets a new adapter arrive as a skill plus data, and one issue reader for workstream naming. A general capability index waits for a second kind of extension, so its shape is not guessed from one. |
 | GitHub's issue, pull request, and CI operations share one skill, `forge-github-gh`, with one reference file per operation group | A tracker-only adapter, with pull request and CI commands written inline in the scout and reporter skills; one skill per operation group | One skill states once the rules every `gh` call shares, and loading reference files on demand keeps each role's context to the operations it carries out. Commands inline in role skills repeat those rules in each role, and a skill per group splits them across skills. |
 | MCP tracker tools are granted by the profiles' tool lists; the guard checks only calls whose arguments decide read or write | Guard rules for every MCP tool by name | Claude Code enforces the tool list, so a tool an agent was not given cannot be called; a guard rule would repeat it. Shell commands and dual-use tools are the cases a tool list cannot split. |
+| Spec work runs only when the repository enforces it or the change needs it, decided by the router from the detected repository kind and the planner's call, which the user can reverse at shaping approval, though never to skip spec work for a change that expects test or plan paths | Spec work for every change (LID stages or a `PLAN.md` always); a script heuristic such as files touched; the user choosing at workstream start | Small changes otherwise pay the full planning cost. Whether a change needs specs is a judgment about the code, so the planner makes it, after reading the code and before the user has to; showing the call with its reason at shaping approval catches a planner that under-calls. A file-count heuristic misjudges small behavior changes and large mechanical ones; asking at start asks before anyone has read the code. |
+| Shaping and spec work are separate agents: `forge-planner` shapes the change and makes the spec call, `forge-spec-writer` writes the specs | One planner agent, with a shape mode beside its LID and naive modes | Shaping a goal — reading the code, choosing an approach, judging whether specs are needed — and hardening it into specs are different jobs with different inputs and write boundaries; one agent per job keeps each skill and boundary to its own work, leaves the planner nothing to write in the repository, and lets the install choose each agent's model separately. |
+| A build without spec work writes no new tests and runs Dev full against the existing suite | QA writes tests anyway; Dev writes tests alongside the code | Keeps the rule that only `forge-qa` modifies tests while sparing a trivial change the QA pass. A change that needs new tests is not trivial and gets spec work. |
 | Each agent's model is set at install, from a named preset or a file | Fixed aliases in each profile; the router picks a model per dispatch | An agent profile's `model:` overrides the session's model, so the install decides what each agent runs on, and the user trades cost against quality per install. Routing and Council stay free of model choice. |
 
 ## Success Metrics
 
 - The pytest suite covers every row of the routing table, every role × path combination in the guard, the publish gate, drift detection (fast-forward, rewind, dirty tree), SSH and HTTPS remotes, linked worktrees, and per-line human-code attribution — and passes.
 - A full workstream can be run in the vendored sandbox from `/forge` to publish without manual state edits.
-- **Falsification signals:** a spoke's result is accepted although its guard never ran; an agent commit lands that edits a test from `forge-dev`, or modifies human-authored lines without a recorded approval, and `verify_gate.py` passes it; a publish succeeds with `HEAD` differing from either pass SHA; a resume brief names the wrong phase or next step; any file under `~/.forge/` appears in the repo; an idea or triage workstream makes a commit, or files or posts anything the user did not approve.
+- **Falsification signals:** a spoke's result is accepted although its guard never ran; an agent commit lands that edits a test from `forge-dev`, or modifies human-authored lines without a recorded approval, and `verify_gate.py` passes it; a publish succeeds with `HEAD` differing from either pass SHA; a resume brief names the wrong phase or next step; spec work is skipped outside `delivery` without the user having approved the planner's call; any file under `~/.forge/` appears in the repo; an idea or triage workstream makes a commit, or files or posts anything the user did not approve.
 
 ## References
 
 - `docs/notes.md` — original blueprint for Forge across four CLIs.
-- Linked-intent development (`linked-intent-dev` plugin) — the planner's methodology.
+- Linked-intent development (`linked-intent-dev` plugin) — the spec writer's methodology.
 - Claude Code subagents and hooks documentation — subagent nesting, `agent_type` in hook input, per-agent tool limits, frontmatter hooks and when they are skipped.
 - Claude Code settings and plugins references — `allowManagedHooksOnly`, `strictPluginOnlyCustomization`, force-enabled plugins, plugin component namespacing.

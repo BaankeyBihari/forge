@@ -68,7 +68,7 @@ When your work needs a protected line:
 When `notes` say the user rejected such a change and the work cannot be done without those lines, return `ERROR` saying so.
 
 <!-- @spec SPOKE-PROTO-SKILL-003 -->
-## 5. Commit (`forge-planner`, `forge-qa`, `forge-dev`)
+## 5. Commit (`forge-spec-writer`, `forge-qa`, `forge-dev`)
 
 Stage with `git add`, naming the paths you changed (not `git add -A` or `git add .`). Write the commit message to a file in the session scratchpad with your file-write tool, then:
 
@@ -81,12 +81,12 @@ python3 <this skill's directory>/scripts/forge_spoke.py commit --state <state_pa
 - `COMMITTED`: `sha` is the new `HEAD`.
 - `NOTHING_STAGED`: nothing was staged; `git add` first.
 - `BOUNDARY_VIOLATION`: nothing was committed; `paths` lie outside your write boundary. Take them out of the index (`git rm --cached -q -- <path>` for a file you added) and commit again; if you cannot, return `ERROR` naming them.
-- `STAGE_INVALID`: only `forge-planner` in mode `auto` passes `--stage`.
+- `STAGE_INVALID`: only `forge-spec-writer`, in mode `auto` or a `strict` revision, passes `--stage`.
 
 <!-- @spec SPOKE-PROTO-SKILL-004 -->
 ## 6. Write the envelope and finish
 
-Save your memory entry first, if you have one (`forge-memory`, section 3). Then write the envelope to `envelopes/<dispatch_id>.json` beside `state.json` with your **file-write tool**. Write only `status`, `summary`, and the fields your status needs (`scope`, `escalation`, ...). `finish` fills in `dispatch_id`, `agent`, `head_sha`, and `files_touched`. `ERROR` is always allowed and needs `escalation.details`.
+Save your memory entry first, if you have one (`forge-memory`, section 3). Then write the envelope to `envelopes/<dispatch_id>.json` beside `state.json` with your **file-write tool**. Write only `status`, `summary`, and the fields your status needs (`scope`, `spec_needed`, `spec_reason`, `escalation`, ...). `finish` fills in `dispatch_id`, `agent`, `head_sha`, and `files_touched`. `ERROR` is always allowed and needs `escalation.details`.
 
 ```bash
 python3 <this skill's directory>/scripts/forge_spoke.py finish --state <state_path> --dispatch <dispatch_id>

@@ -71,7 +71,9 @@ Run the whole test suite. Failures that predate the workstream still count. In a
 
 `escalation.details` names each failing test or finding — test ID, spec ID, path and line, what is wrong — specific enough for the council to route a repair. **Return `TESTS_FAILED` in no other mode.**
 
-<!-- @spec SPOKE-VER-MODE-004, SPOKE-VER-MODE-007 -->
+<!-- @spec SPOKE-VER-MODE-004, SPOKE-VER-MODE-007, SPOKE-VER-MODE-011 -->
 ## 7. `RECONCILE`
 
 The branch drifted under the workstream; recompute scope. Use the `PRE_QA` criterion when `lifecycle.after_reconcile` is `PRE_QA`, `QA_SKEL`, `QA_FULL`, or `POST_QA`, and the `PRE_DEV` criterion for any other value. While `scope_manifest.assigned` is empty, return both lists empty. Return `scope.completed` and `scope.remaining` holding each assigned pattern exactly once, **always with `PASS`**.
+
+While `lifecycle.spec_work` is `false`, neither criterion applies: count an assigned pattern as completed only when the code at `HEAD` already holds every change `shape.md` describes for it, never because existing tests pass.

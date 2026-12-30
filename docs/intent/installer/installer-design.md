@@ -151,7 +151,7 @@ The agents are the templates in `claude/agents/`, named by file name without `.m
 
 | Agent | `balanced` | `sonnet` | `opus` | `fable-opus` | `fable` |
 |---|---|---|---|---|---|
-| `forge-planner`, `forge-reviewer` | `opus` | `sonnet` | `opus` | `fable` | `fable` |
+| `forge-planner`, `forge-spec-writer`, `forge-reviewer` | `opus` | `sonnet` | `opus` | `fable` | `fable` |
 | `forge-council-*` personas | `opus` | `sonnet` | `opus` | `fable` | `fable` |
 | `forge-qa`, `forge-dev`, `forge-verifier`, `forge-council` | `sonnet` | `sonnet` | `opus` | `opus` | `fable` |
 | `forge-scout`, `forge-publisher`, `forge-reporter` | `haiku` | `sonnet` | `sonnet` | `sonnet` | `sonnet` |

@@ -24,16 +24,16 @@ DEFAULT_TEST_PATTERNS = [
 
 TRAILERS = ["Forge-Agent", "Forge-Stage", "Forge-Mode", "Forge-Input-SHA"]
 STAGES = {
-    "forge-planner": {"LID-S1", "LID-S2", "LID-S3", "LID-S4", "NAIVE-PLAN", "REPAIR"},
+    "forge-spec-writer": {"LID-S1", "LID-S2", "LID-S3", "LID-S4", "NAIVE-PLAN", "REPAIR"},
     "forge-qa": {"COLLAB-SKEL", "LID-S5", "NAIVE-TESTS", "REPAIR"},
     "forge-dev": {"COLLAB-STUB", "LID-S6", "NAIVE-IMPL", "REPAIR"},
 }
 MODES = {
-    "forge-planner": {"strict", "auto", "naive", "repair"},
+    "forge-spec-writer": {"strict", "auto", "naive", "repair"},
     "forge-qa": {"skeleton", "full", "repair"},
     "forge-dev": {"stub", "full", "repair"},
 }
-BOUNDARY = {"forge-planner": "plan", "forge-qa": "test", "forge-dev": "production"}
+BOUNDARY = {"forge-spec-writer": "plan", "forge-qa": "test", "forge-dev": "production"}
 HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+\d+(?:,\d+)? @@")
 
 
@@ -324,8 +324,8 @@ def check_commits(rev_range, state, cwd="."):
                 if path not in marker_paths and classify_path(path, patterns) != BOUNDARY[boundary_agent]:
                     findings.append(_finding("BOUNDARY_VIOLATION", commit=commit, path=path,
                                              detail=f"{boundary_agent} may change {BOUNDARY[boundary_agent]} paths only"))
-        if not parents or boundary_agent == "forge-planner":
-            continue  # planner commits get no human-line checks
+        if not parents or boundary_agent == "forge-spec-writer":
+            continue  # spec-writer commits get no human-line checks
         if rules.plan and repo.is_ancestor(commit, rules.plan):
             continue  # planning commit approved with the plan
         for path in paths:
@@ -374,7 +374,7 @@ def check_publish(target, state, cwd="."):
 
 # @spec GATE-QRY-001, GATE-QRY-002, GATE-HUM-002, GATE-HUM-003, GATE-HUM-004
 def human_lines(path, state, agent, cwd="."):
-    if agent == "forge-planner":
+    if agent == "forge-spec-writer":
         return {"ranges": []}
     repo = Repo(cwd)
     rules = Protection(repo, state)

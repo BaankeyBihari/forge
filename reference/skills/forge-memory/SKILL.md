@@ -33,7 +33,7 @@ You have no partition. Load (you receive the `shared` partition) and **save noth
 <!-- @spec MEM-SKILL-003, MEM-SKILL-004, MEM-SKILL-005 -->
 ## 3. Save at most one entry, just before the result envelope
 
-Agents with a partition — `forge-planner` (`planner`), `forge-qa` (`qa`), `forge-dev` (`dev`), `forge-verifier` (`verifier`), `forge-reviewer` (`reviewer`), `forge-scout` (`scout`) — save **at most one entry per dispatch**, just before writing the result envelope, and only when a later dispatch of the same agent would need it:
+Agents with a partition — `forge-planner` (`planner`), `forge-spec-writer` (`spec-writer`), `forge-qa` (`qa`), `forge-dev` (`dev`), `forge-verifier` (`verifier`), `forge-reviewer` (`reviewer`), `forge-scout` (`scout`) — save **at most one entry per dispatch**, just before writing the result envelope, and only when a later dispatch of the same agent would need it:
 
 - a decision whose reason is not in the commits or specs;
 - an approach that failed, and why;

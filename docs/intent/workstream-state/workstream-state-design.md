@@ -21,9 +21,9 @@ All Forge state lives under `FORGE_HOME`, which defaults to `~/.forge` and is ov
 $FORGE_HOME/
   config.json                         # global defaults
   state/<org>/<repo>/<workstream>/
-    state.json  lock.json  task.md  proposal.md
+    state.json  lock.json  task.md  shape.md  proposal.md
     scout/  council/  envelopes/
-    memory/{hub,shared,planner,qa,dev,verifier,reviewer,scout}/
+    memory/{hub,shared,planner,spec-writer,qa,dev,verifier,reviewer,scout}/
   archive/<org>/<repo>/<workstream>-<UTC timestamp>/
 ```
 

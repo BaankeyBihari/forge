@@ -59,13 +59,14 @@ Write tools — Claude Code's `Write`, `Edit`, and `NotebookEdit` — are checke
 | Target | Allowed for |
 |---|---|
 | Inside the workstream's worktree, test path | `forge-qa` |
-| Inside the workstream's worktree, plan path | `forge-planner` |
+| Inside the workstream's worktree, plan path | `forge-spec-writer` |
 | Inside the workstream's worktree, production path | `forge-dev` |
-| The workstream's `memory/<partition>/` | The agent owning that partition: `forge-planner` → `planner`, `forge-qa` → `qa`, `forge-dev` → `dev`, `forge-verifier` → `verifier`, `forge-reviewer` → `reviewer`, `forge-scout` → `scout` |
+| The workstream's `memory/<partition>/` | The agent owning that partition: `forge-planner` → `planner`, `forge-spec-writer` → `spec-writer`, `forge-qa` → `qa`, `forge-dev` → `dev`, `forge-verifier` → `verifier`, `forge-reviewer` → `reviewer`, `forge-scout` → `scout` |
 | The workstream's `scout/` | `forge-scout` |
 | The workstream's `council/` | `forge-council` |
 | The workstream's `envelopes/<dispatch_id>.json`, where `<dispatch_id>` is `lifecycle.dispatched.dispatch_id` | The agent named in `lifecycle.dispatched.agent` |
 | The workstream's `proposal.md` | `forge-planner`, while `lifecycle.dispatched` is a `forge-planner` dispatch with mode `propose` |
+| The workstream's `shape.md` | `forge-planner`, while `lifecycle.dispatched` is a `forge-planner` dispatch with mode `shape` or `repair` |
 | The session's scratchpad directory (hook input `scratchpad_dir`) | Every Forge agent except council personas |
 | Anywhere else | Nobody |
 
@@ -90,7 +91,7 @@ For `gh`, the subcommand words are the first two words after `gh` (`pr create`),
 | Command | Allowed for |
 |---|---|
 | `git push` | `forge-publisher`, and never with an option starting with `--force` (including `--force-with-lease`), `-f` alone or in a group of short options such as `-fu`, `--mirror`, `--delete`, or a `+` refspec (`+` before the source or the destination) |
-| `git commit` | `forge-planner`, `forge-qa`, `forge-dev`, and never with `--amend` |
+| `git commit` | `forge-spec-writer`, `forge-qa`, `forge-dev`, and never with `--amend` |
 | `git merge`, `git checkout`, `git switch`, `git worktree`, `git rebase`, `git reset`, `git clean`, `git stash`, `git restore`, `git branch -D`/`-d`, `git tag -d`, `git update-ref`, `git filter-branch` | Nobody |
 | `gh` with a flag before its subcommand words | Nobody |
 | Every write command in the tracker index (for GitHub, `gh issue create` and `gh issue comment`) | `forge-reporter` |
@@ -174,6 +175,7 @@ The installer registers the adapter under `PreToolUse` with no matcher, so every
 | Block mechanism | Exit `2` with the reason on stderr | JSON `permissionDecision: deny` | Both block; exit `2` keeps the adapter to a few lines. |
 | Spoke memory writes | Each spoke writes only its own partition | Spokes write any partition | Enforces the memory partition rules at the point of writing. |
 | Who may write `proposal.md` | `forge-planner` during a `forge-planner` dispatch with mode `propose` | `forge-planner` at any time; any agent in an idea or triage workstream | Only the propose dispatch produces a proposal; tying the write to it keeps a planner in another mode, or one whose dispatch was replaced, from changing the text the reporter will send. |
+| Who may write `shape.md` | `forge-planner` during a `forge-planner` dispatch with mode `shape` or `repair` | `forge-planner` at any time; mode `shape` only | The shape dispatch writes the shaping the user approves, and a planner repair applies the shaping fixes a finding or ruling routes to the planner. Tying the write to those two keeps a propose dispatch, or a planner left running after its dispatch was replaced, from changing the shaping a build without spec work runs on; `shape` alone would leave a planner repair unable to apply its fix. |
 | Worktree writes in idea and triage workstreams | Blocked for every agent while `identity.flow` is `idea` or `triage` | Blocked only during a propose dispatch | The HLD's promise is about the workstream, not one dispatch: keyed on the flow, it also holds between dispatches and for any agent, at the same cost. |
 | Commits in idea and triage workstreams | Left to the router's `WORKTREE_MOVED` check | Block `git commit` in those flows | With worktree writes blocked there is nothing to commit, and a commit made anyway moves `HEAD`, which the router stops on before reading the result. A `git commit` rule would miss the other ways to make one (a script running git, `git cherry-pick`), so it would add a rule without closing the gap. |
 | Issue and label writes no role uses | Nobody | `forge-reporter` only | Every reporter write sends text the user approved; these send nothing the user saw. A role that needs one gets it as a tracker index operation. |

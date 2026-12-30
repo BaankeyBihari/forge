@@ -587,7 +587,7 @@ def test_new_initializes_everything(workstream):
     state = read_state(workstream["state_path"])
     assert state["schema_version"] == 1
     assert state["lifecycle"]["current_phase"] == "INIT"
-    for part in ["hub", "shared", "planner", "qa", "dev", "verifier", "reviewer", "scout"]:
+    for part in ["hub", "shared", "planner", "spec-writer", "qa", "dev", "verifier", "reviewer", "scout"]:
         assert (sd / "memory" / part).is_dir()
     assert (sd / "scout").is_dir() and (sd / "council").is_dir() and (sd / "envelopes").is_dir()
     lock = json.loads((sd / "lock.json").read_text())

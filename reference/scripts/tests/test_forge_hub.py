@@ -481,9 +481,11 @@ def test_next_step_for_pause(workstream):
     head_sha = subprocess.run(["git", "rev-parse", "HEAD"], cwd=workstream["worktree"], capture_output=True,
                               text=True).stdout.strip()
     write_guard_record(workstream["state_path"], d)
+    (workstream["state_path"].parent / "shape.md").write_text("Approach: change src/.\n")
     paused = route(workstream, {"type": "result", "envelope": {
-        "dispatch_id": d["dispatch_id"], "agent": d["agent"], "status": "READY_FOR_QA", "head_sha": head_sha,
-        "files_touched": [], "summary": "s", "scope": {"assigned": ["src/**"]}}})
+        "dispatch_id": d["dispatch_id"], "agent": d["agent"], "status": "SHAPE_READY", "head_sha": head_sha,
+        "files_touched": [], "summary": "s", "spec_needed": True, "spec_reason": "new behavior",
+        "scope": {"assigned": ["src/**"]}}})
     assert brief(workstream)["lines"][4] == f"Next step: Waiting for you: {paused['question']}"
 
 

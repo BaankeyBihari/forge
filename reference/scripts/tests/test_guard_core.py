@@ -16,7 +16,7 @@ import pytest
 
 from conftest import HOLDER_SESSION, load_module
 
-AGENTS = ["forge-planner", "forge-qa", "forge-dev", "forge-verifier", "forge-reviewer",
+AGENTS = ["forge-planner", "forge-spec-writer", "forge-qa", "forge-dev", "forge-verifier", "forge-reviewer",
           "forge-scout", "forge-publisher", "forge-reporter", "forge-council"]
 
 
@@ -296,7 +296,7 @@ def test_relative_and_symlinked_targets_are_resolved(ctx):
 # @spec GUARD-WRITE-002
 @pytest.mark.parametrize(
     "path, owner",
-    [("tests/test_a.py", "forge-qa"), ("docs/design.md", "forge-planner"), ("PLAN.md", "forge-planner"),
+    [("tests/test_a.py", "forge-qa"), ("docs/design.md", "forge-spec-writer"), ("PLAN.md", "forge-spec-writer"),
      ("src/a.py", "forge-dev")],
 )
 def test_worktree_path_classes(ctx, path, owner):
@@ -328,7 +328,7 @@ def test_dev_on_test_path_is_told_to_escalate(ctx):
 # @spec GUARD-WRITE-004
 @pytest.mark.parametrize(
     "partition, owner",
-    [("planner", "forge-planner"), ("qa", "forge-qa"), ("dev", "forge-dev"), ("verifier", "forge-verifier"),
+    [("planner", "forge-planner"), ("spec-writer", "forge-spec-writer"), ("qa", "forge-qa"), ("dev", "forge-dev"), ("verifier", "forge-verifier"),
      ("reviewer", "forge-reviewer"), ("scout", "forge-scout"), ("hub", None), ("shared", None)],
 )
 def test_memory_partitions(ctx, partition, owner):
@@ -354,7 +354,7 @@ def test_scratchpad(ctx):
 # @spec GUARD-WRITE-007
 def test_everything_else_is_blocked(ctx, tmp_path):
     for target in [tmp_path / "random.txt", ctx.ws["repo"] / "src/a.py", ctx.sd / "state.json",
-                   ctx.sd / "lock.json"]:
+                   ctx.sd / "lock.json", ctx.sd / "shape.md"]:
         for agent in AGENTS:
             assert blocked(write(ctx, agent, target), "BOUNDARY_VIOLATION"), (agent, target)
 
@@ -415,11 +415,11 @@ def test_destructive_push_blocked_for_everyone(ctx, flags):
 
 # @spec GUARD-CMD-004
 def test_commit_rules(ctx):
-    for agent in ["forge-planner", "forge-qa", "forge-dev"]:
+    for agent in ["forge-spec-writer", "forge-qa", "forge-dev"]:
         assert bash(ctx, agent, "git commit -m 'x'")["allow"] is True, agent
         assert blocked(bash(ctx, agent, "git commit --amend --no-edit"), "COMMAND_NOT_ALLOWED"), agent
-    for agent in ["forge-verifier", "forge-reviewer", "forge-scout", "forge-publisher", "forge-reporter",
-                  "forge-council"]:
+    for agent in ["forge-planner", "forge-verifier", "forge-reviewer", "forge-scout", "forge-publisher",
+                  "forge-reporter", "forge-council"]:
         assert blocked(bash(ctx, agent, "git commit -m 'x'"), "COMMAND_NOT_ALLOWED"), agent
 
 
@@ -900,3 +900,19 @@ def test_duplicates_before_write_check(ctx):
 def test_other_tools_pass_after_early_checks(ctx):
     for tool in ["Read", "Grep", "Glob", "WebFetch"]:
         assert ctx("forge-council-critic", tool_name=tool)["allow"] is True
+
+
+# @spec GUARD-WRITE-012
+@pytest.mark.parametrize("dispatched_agent, mode, allowed", [
+    ("forge-planner", "shape", True), ("forge-planner", "repair", True), ("forge-planner", "propose", False),
+    ("forge-spec-writer", "repair", False), (None, None, False),
+])
+def test_shape_md_is_written_only_by_the_dispatched_planner_in_shape_or_repair(ctx, dispatched_agent, mode, allowed):
+    from conftest import read_state, write_state
+    state = read_state(ctx.ws["state_path"])
+    state["lifecycle"]["dispatched"] = dispatched_agent and {
+        "dispatch_id": "d-123", "agent": dispatched_agent, "mode": mode, "base_sha": "0" * 40}
+    write_state(ctx.ws["state_path"], state)
+    for agent in AGENTS:
+        d = write(ctx, agent, ctx.sd / "shape.md")
+        assert d["allow"] is (allowed and agent == "forge-planner"), agent

@@ -26,9 +26,10 @@ import resolve_state  # noqa: E402
 import verify_gate  # noqa: E402
 
 WRITE_TOOLS = {"Write", "Edit", "NotebookEdit"}
-BUILDERS = {"forge-planner", "forge-qa", "forge-dev"}
-CLASS_OWNER = {"test": "forge-qa", "plan": "forge-planner", "production": "forge-dev"}
-PARTITION_OWNER = {"planner": "forge-planner", "qa": "forge-qa", "dev": "forge-dev",
+BUILDERS = {"forge-spec-writer", "forge-qa", "forge-dev"}
+CLASS_OWNER = {"test": "forge-qa", "plan": "forge-spec-writer", "production": "forge-dev"}
+PARTITION_OWNER = {"planner": "forge-planner", "spec-writer": "forge-spec-writer",
+                   "qa": "forge-qa", "dev": "forge-dev",
                    "verifier": "forge-verifier", "reviewer": "forge-reviewer", "scout": "forge-scout"}
 SEPARATORS = {";", "&&", "||", "|", "&", "(", ")", "|&", ";;"}
 GIT_VALUE_OPTIONS = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env"}
@@ -140,6 +141,7 @@ def duplicate_check(call):
 
 # @spec GUARD-WRITE-001, GUARD-WRITE-002, GUARD-WRITE-003, GUARD-WRITE-004, GUARD-WRITE-005
 # @spec GUARD-WRITE-006, GUARD-WRITE-007, GUARD-WRITE-008, GUARD-WRITE-009, GUARD-WRITE-010, GUARD-WRITE-011
+# @spec GUARD-WRITE-012
 def check_write(agent, call, sd, state):
     target = _real(os.path.join(call.get("cwd") or ".", call["target"]))
     if agent.startswith("forge-council-"):
@@ -165,9 +167,11 @@ def check_write(agent, call, sd, state):
     for sub, owner in (("scout", "forge-scout"), ("council", "forge-council")):
         if _inside(target, os.path.join(sd, sub)):
             return None if agent == owner else block("BOUNDARY_VIOLATION", f"{sub}/ belongs to {owner} ({target})")
-    if target == os.path.join(sd, "proposal.md") and agent == "forge-planner" and d \
-            and d.get("agent") == "forge-planner" and d.get("mode") == "propose":
-        return None
+    modes = {"proposal.md": ("propose",), "shape.md": ("shape", "repair")}
+    for name, allowed in modes.items():
+        if target == os.path.join(sd, name) and agent == "forge-planner" and d \
+                and d.get("agent") == "forge-planner" and d.get("mode") in allowed:
+            return None
     if d and agent == d.get("agent") and target == os.path.join(sd, "envelopes", f"{d.get('dispatch_id')}.json"):
         return None
     if _inside(target, _real(call.get("scratchpad_dir"))):
@@ -224,7 +228,7 @@ def _check_git(agent, args):
             return "only forge-publisher may push"
     elif sub == "commit":
         if agent not in BUILDERS:
-            return "only forge-planner, forge-qa, and forge-dev may commit"
+            return "only forge-spec-writer, forge-qa, and forge-dev may commit"
         if "--amend" in rest:
             return "amending rewrites history and breaks drift tracking"
     elif sub in GIT_FORBIDDEN:

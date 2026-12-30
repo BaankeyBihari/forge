@@ -21,7 +21,7 @@ from conftest import (
 )
 
 STAGES = {
-    "forge-planner": ("LID-S1", "strict"),
+    "forge-spec-writer": ("LID-S1", "strict"),
     "forge-qa": ("LID-S5", "full"),
     "forge-dev": ("LID-S6", "full"),
 }
@@ -197,15 +197,22 @@ def test_non_committing_agent_is_invalid(repo, base, tmp_path):
     assert "TRAILER_INVALID" in kinds(res)
 
 
+# @spec GATE-TRL-002
+def test_planner_is_not_a_committing_agent(repo, base, tmp_path):
+    commit(repo, {"docs/p.md": "x\n"}, "p", forge_trailers("forge-planner", "LID-S1", "strict", base))
+    res = check_commits(repo, f"{base}..HEAD", make_state(tmp_path / "s.json"))
+    assert "TRAILER_INVALID" in kinds(res)
+
+
 # @spec GATE-TRL-003, GATE-TRL-004
 @pytest.mark.parametrize(
     "agent, path, stage, mode, valid",
     [
-        ("forge-planner", "docs/p.md", "LID-S4", "auto", True),
-        ("forge-planner", "docs/p.md", "NAIVE-PLAN", "naive", True),
-        ("forge-planner", "docs/p.md", "REPAIR", "repair", True),
-        ("forge-planner", "docs/p.md", "LID-S5", "strict", False),
-        ("forge-planner", "docs/p.md", "LID-S1", "full", False),
+        ("forge-spec-writer", "docs/p.md", "LID-S4", "auto", True),
+        ("forge-spec-writer", "docs/p.md", "NAIVE-PLAN", "naive", True),
+        ("forge-spec-writer", "docs/p.md", "REPAIR", "repair", True),
+        ("forge-spec-writer", "docs/p.md", "LID-S5", "strict", False),
+        ("forge-spec-writer", "docs/p.md", "LID-S1", "full", False),
         ("forge-qa", "tests/t.py", "COLLAB-SKEL", "skeleton", True),
         ("forge-qa", "tests/t.py", "NAIVE-TESTS", "full", True),
         ("forge-qa", "tests/t.py", "LID-S6", "full", False),
@@ -258,9 +265,9 @@ def test_forge_merge_commit(repo, base, tmp_path):
 @pytest.mark.parametrize(
     "agent, path, violates",
     [
-        ("forge-planner", "docs/x.md", False),
-        ("forge-planner", "PLAN.md", False),
-        ("forge-planner", "src/x.py", True),
+        ("forge-spec-writer", "docs/x.md", False),
+        ("forge-spec-writer", "PLAN.md", False),
+        ("forge-spec-writer", "src/x.py", True),
         ("forge-qa", "tests/x.py", False),
         ("forge-qa", "docs/x.md", True),
         ("forge-dev", "src/x.py", False),
@@ -468,8 +475,8 @@ def test_root_forge_commit_skips_human_checks(tmp_path):
 # @spec GATE-HUM-009
 def test_planning_commits_skip_human_checks_but_not_boundaries(repo, tmp_path):
     base = commit(repo, {"docs/design.md": "human intent\n"}, "human docs")
-    forge(repo, "forge-planner", {"docs/design.md": "planner rewrite\n"})
-    stray = forge(repo, "forge-planner", {"src/stray.py": "x\n"})
+    forge(repo, "forge-spec-writer", {"docs/design.md": "planner rewrite\n"})
+    stray = forge(repo, "forge-spec-writer", {"src/stray.py": "x\n"})
     plan = head(repo)
     state = make_state(tmp_path / "s.json", anchors={"workstream_base_sha": base, "plan_base_sha": plan})
     res = check_commits(repo, f"{base}..HEAD", state)
@@ -480,12 +487,12 @@ def test_planning_commits_skip_human_checks_but_not_boundaries(repo, tmp_path):
 
 # @spec GATE-HUM-010
 @pytest.mark.parametrize("plan_approved", [True, False])
-def test_planner_commits_skip_human_checks_but_not_trailers_or_boundaries(repo, tmp_path, plan_approved):
+def test_spec_writer_commits_skip_human_checks_but_not_trailers_or_boundaries(repo, tmp_path, plan_approved):
     base = commit(repo, {"docs/design.md": "human intent\n"}, "human docs")
     plan = head(repo)
-    forge(repo, "forge-planner", {"docs/design.md": "repair rewrite\n"}, stage="REPAIR", mode="repair")
-    stray = forge(repo, "forge-planner", {"src/stray.py": "x\n"}, stage="REPAIR", mode="repair")
-    bad_stage = forge(repo, "forge-planner", {"docs/more.md": "x\n"}, stage="LID-S6", mode="repair")
+    forge(repo, "forge-spec-writer", {"docs/design.md": "repair rewrite\n"}, stage="REPAIR", mode="repair")
+    stray = forge(repo, "forge-spec-writer", {"src/stray.py": "x\n"}, stage="REPAIR", mode="repair")
+    bad_stage = forge(repo, "forge-spec-writer", {"docs/more.md": "x\n"}, stage="LID-S6", mode="repair")
     anchors = {"workstream_base_sha": base, "plan_base_sha": plan if plan_approved else None}
     res = check_commits(repo, f"{base}..HEAD", make_state(tmp_path / "s.json", anchors=anchors))
     assert findings_of(res, "HUMAN_CODE_MODIFIED") == []
@@ -696,10 +703,10 @@ def test_human_lines_query_leaves_out_lines_approved_for_the_agent(repo, tmp_pat
 
 
 # @spec GATE-QRY-002
-def test_human_lines_query_for_planner_is_empty(repo, tmp_path):
+def test_human_lines_query_for_spec_writer_is_empty(repo, tmp_path):
     base = commit(repo, {"docs/q.md": "h1\nh2\n"}, "human")
     state = make_state(tmp_path / "s.json", anchors={"workstream_base_sha": base})
-    assert human_lines(repo, "docs/q.md", state, "--agent", "forge-planner").json == {"ranges": []}
+    assert human_lines(repo, "docs/q.md", state, "--agent", "forge-spec-writer").json == {"ranges": []}
 
 
 # @spec GATE-QRY-003
