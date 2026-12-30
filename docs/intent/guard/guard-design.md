@@ -78,7 +78,7 @@ A commit in an idea or triage worktree is left to the router: the write tools ca
 
 ### 4. Commands
 
-Shell commands are split on `;`, `&&`, `||`, `|`, and newlines, and each part is tokenized with shell rules. Before the command word, the guard skips `VAR=value` assignments and an `env` command with its options and assignments. A part whose command word is `sh`, `bash`, or `zsh` with an option cluster containing `c` (`-c`, `-lc`, `-ec`) has its command-string argument checked as a command in its own right, by the same rules.
+A shell command is split into parts, and each part is tokenized with shell rules (*Splitting a command into parts*, below). Before the command word, the guard skips `VAR=value` assignments and an `env` command with its options and assignments. A part whose command word is `sh`, `bash`, or `zsh` with an option cluster containing `c` (`-c`, `-lc`, `-ec`) has its command-string argument checked as a command in its own right, by the same rules.
 
 Command words — including `env`, `sh`, `bash`, and `zsh` — are compared by basename, so `/usr/bin/git` and `./bin/gh` match `git` and `gh`.
 
@@ -103,6 +103,27 @@ For `gh`, the subcommand words are the first two words after `gh` (`pr create`),
 A command no agent may run is blocked even when the tracker index lists it. Every other command is allowed. A blocked command is reported with `COMMAND_NOT_ALLOWED`, naming the part that matched.
 
 The issue and label writes no Forge role carries out are blocked for everyone, like `gh pr merge`, rather than given to the reporter: the reporter's tracker writes are filing an issue and commenting on one, each with text the user approved, and editing, closing, or deleting an issue sends nothing the user saw. A role that comes to need one of them gets it as an operation in the tracker index, and the command leaves this list. `gh issue artifact` is blocked whole, reads included, since no Forge role uses it and its commands are in preview. The list names the commands `gh` has today; a write subcommand a later `gh` release adds is allowed until it is added here.
+
+#### Splitting a command into parts
+
+The guard reads a command as the shell does, so that text the shell runs is checked and text it ignores is not. It first scans the command once, tracking quotes, backslashes, and open brackets, to join continued lines and drop comments. It then tokenizes the result with `shlex`, whose own comment handling is turned off: `shlex` also starts a comment at a `#` inside a word (`a#b`).
+
+- **Continued lines.** A backslash followed by a newline, outside single quotes, is removed, so the words on both sides belong to one command: `git \` followed by `push` on the next line is `git push`. This comes before looking for comments: in `a\` followed by `# b` on the next line, the `#` is inside the word `a#`. Inside a comment a trailing backslash does nothing, and the comment still ends at the newline.
+- **Comments.** An unquoted, unescaped `#` that starts a word starts a comment, which is dropped up to but not including its newline. A word starts at the beginning of the command, or after a space, a tab, a newline, or one of `;`, `&`, `|`, `(`, `)`, `<`, `>`. So `# first; git push` is allowed, and a `git push` on the line after a comment is checked.
+- **Where a `#` is kept.** Comments are dropped only at the top level and inside plain `(...)` and `$(...)`. Inside any other open construct the `#` and the text after it stay: `${...}` (`${x/ #/}`), arithmetic (`$((...))`, `((...))`, `$[...]`), backquotes, extended patterns (`@( #b)`), and a `$(...)` inside double quotes. In most of these a `#` is not a comment. In the others, backquotes and a quoted `$(...)`, the comment can end before its newline, at the closing backquote, or the scan cannot be sure where the construct closes.
+- **Separators.** Parts are separated by any token made only of `;`, `&`, `|`, `(`, `)`, and newlines, whatever their number or order. Adjacent separators come out of `shlex` as one token (`&&` at the end of a line, `);`, the newlines around a blank or comment line), so a fixed list of separators would miss some and hide the command after them.
+- **Quoted newlines.** A newline inside quotes stays part of its word and separates nothing. The command string of `bash -c` therefore keeps its lines, and a comment line in it ends where the shell ends it.
+
+Where the scan cannot tell whether a `#` starts a comment, it keeps the text. The cost is a false block: a command named in the kept text is checked, and an apostrophe in it can leave a quote open, an error that blocks the call like any other internal error.
+
+The guard does not look for commands inside backquotes, or inside a `$(...)` within double quotes.
+
+Here-documents are not recognized; their body lines are read as commands. That is right for `bash <<EOF`, which runs its body, and costs a false block when the body of another here-document has a line reading `git push`, or an unpaired apostrophe (`don't`). It also leaves two cases where a command the shell runs is allowed:
+
+- two apostrophes in separate here-documents (`don't` in one, `isn't` in the next) read as one quoted string, which hides a command between them;
+- a body line starting with `#` is dropped as a comment, though in a here-document with an unquoted delimiter the shell runs a `$(...)` on that line.
+
+A third such case is a `case` pattern inside a quoted command substitution: in `echo "$(case x in x) echo "b # c";; esac)"; git push`, the pattern's lone `)` closes the `$(` early in the scan, so the `#` is taken for a comment and the push is allowed.
 
 ### Tracker index
 
@@ -172,6 +193,9 @@ The installer registers the adapter under `PreToolUse` with no matcher, so every
 | Branch movement | No Forge agent may check out, switch, merge, or add worktrees | Allow the publisher to merge | Moving HEAD to another branch breaks drift tracking for the workstream; a local merge into `main` is left to the user. |
 | Wrapped and prefixed commands | Unwrap `env`, assignments, `sh`/`bash`/`zsh -c`, and git global options before matching, and compare command words by basename | Match only the first word as written; also unwrap `command`, `exec`, `nohup`, `time`, `xargs` | `git -C . push`, `env X=1 git push`, `bash -c "git push"`, and `/usr/bin/git push` are the obvious ways around a first-word match; handling them costs a few lines. The rarer wrappers, `$(which git)`, `eval`, scripts, and the user's `gh` aliases and extensions stay outside what a command parser can cover. |
 | Shell command coverage | Only git and gh commands that publish, rewrite history, or act externally | Parse redirects and file-writing commands | No parser covers every way a shell can write a file; the router's HEAD checks and the gate catch file changes afterward, while outward and destructive actions cannot be undone afterward. |
+| `#` comments | Drop what the shell treats as a comment, found by a scan that tracks quotes and brackets | Turn off `shlex` comments and check comment text too; look only at the character before the `#`; a full shell parser | Checking comment text blocks harmless comments such as `# first; git push`, and an apostrophe in a comment (`# don't`) opens a quote that either blocks the call or, paired with one in a later comment, hides the commands between them. The character before the `#` cannot tell `${x/ #/}` from a comment, so the rest of that line would go unchecked. A full parser is a large dependency or a large amount of code for the few cases the scan misses. |
+| A `#` the scan cannot place | Keep the text and check it | Drop it as a comment | A false block costs the agent a reworded command; a dropped command is a push or merge nobody checked. |
+| Here-documents | Read body lines as commands | Recognize the delimiter and skip the body | `bash <<EOF` runs its body, and finding where a body ends needs the shell's own delimiter and quoting rules. The false blocks are cheap to work around: pass the text in a file. |
 | Block mechanism | Exit `2` with the reason on stderr | JSON `permissionDecision: deny` | Both block; exit `2` keeps the adapter to a few lines. |
 | Spoke memory writes | Each spoke writes only its own partition | Spokes write any partition | Enforces the memory partition rules at the point of writing. |
 | Who may write `proposal.md` | `forge-planner` during a `forge-planner` dispatch with mode `propose` | `forge-planner` at any time; any agent in an idea or triage workstream | Only the propose dispatch produces a proposal; tying the write to it keeps a planner in another mode, or one whose dispatch was replaced, from changing the text the reporter will send. |
