@@ -12,7 +12,7 @@ Specs under *Skill instructions* describe what the skill tells agents to do. Def
 
 ## Partitions loaded
 
-- [x] **MEM-LOAD-001**: When `load` runs, `forge_memory.py` shall return entries from `hub` then `shared` for agent `hub`; from the agent's own partition then `shared` for `forge-planner`, `forge-qa`, `forge-dev`, `forge-verifier`, `forge-reviewer`, and `forge-scout` (partitions `planner`, `qa`, `dev`, `verifier`, `reviewer`, `scout`); and from `shared` alone for `forge-publisher`, `forge-reporter`, and `forge-council`.
+- [ ] **MEM-LOAD-001**: When `load` runs, `forge_memory.py` shall return entries from `hub` then `shared` for agent `hub`; from the agent's own partition then `shared` for `forge-planner`, `forge-spec-writer`, `forge-qa`, `forge-dev`, `forge-verifier`, `forge-reviewer`, and `forge-scout` (partitions `planner`, `spec-writer`, `qa`, `dev`, `verifier`, `reviewer`, `scout`); and from `shared` alone for `forge-publisher`, `forge-reporter`, and `forge-council`.
 - [x] **MEM-LOAD-002**: `forge_memory.py` shall read each partition from `memory/<partition>/` in the directory containing the `--state` file, treating a missing partition directory as empty.
 - [x] **MEM-LOAD-003**: Within each partition, `forge_memory.py` shall sort valid entries by file name, newest first, and return at most the newest `N`.
 - [x] **MEM-LOAD-004**: `forge_memory.py` shall return each entry with `partition`, `file` (its absolute path), `historical`, and the entry's `timestamp`, `sha_anchor`, `stage`, `decisions`, `dead_ends`, and `tooling_quirks`.

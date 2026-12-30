@@ -34,7 +34,7 @@ The guard component classifies paths with the same function, so a write the guar
 
 | Agent | May change |
 |---|---|
-| `forge-planner` | Plan paths |
+| `forge-spec-writer` | Plan paths |
 | `forge-qa` | Test paths |
 | `forge-dev` | Production paths |
 
@@ -52,8 +52,8 @@ Trailers are read with git's trailer parser (`%(trailers:key=…,valueonly)`). A
 
 | Trailer | Valid value |
 |---|---|
-| `Forge-Agent` | `forge-planner`, `forge-qa`, or `forge-dev` |
-| `Forge-Stage` | One of the router's stage values, and one that agent may use (`LID-S1`–`LID-S4`, `NAIVE-PLAN`, `REPAIR` for the planner; `COLLAB-SKEL`, `LID-S5`, `NAIVE-TESTS`, `REPAIR` for QA; `COLLAB-STUB`, `LID-S6`, `NAIVE-IMPL`, `REPAIR` for dev) |
+| `Forge-Agent` | `forge-spec-writer`, `forge-qa`, or `forge-dev` |
+| `Forge-Stage` | One of the router's stage values, and one that agent may use (`LID-S1`–`LID-S4`, `NAIVE-PLAN`, `REPAIR` for the spec writer; `COLLAB-SKEL`, `LID-S5`, `NAIVE-TESTS`, `REPAIR` for QA; `COLLAB-STUB`, `LID-S6`, `NAIVE-IMPL`, `REPAIR` for dev) |
 | `Forge-Mode` | One of that agent's router modes |
 | `Forge-Input-SHA` | A commit that exists and is an ancestor of this commit |
 
@@ -72,9 +72,9 @@ Human-authored lines fall into two groups by their origin commit:
 - **Baseline** — the origin commit is an ancestor of (or equal to) `anchors.workstream_base_sha`, the `HEAD` when the workstream was created. This is the code that existed before Forge started.
 - **Workstream** — any other human origin commit: commits the user made, or merged in, after the workstream began.
 
-Workstream lines are always protected. Baseline lines are protected except in a path that matches the planner's `scope_manifest.assigned` patterns, once the plan is approved (`anchors.plan_base_sha` is set): approving the plan approves changing the existing code it says to change. In `delivery` mode the plan is approved without a pause; choosing that mode is the user's approval of the plan in advance, with the same effect.
+Workstream lines are always protected. Baseline lines are protected except in a path that matches the `scope_manifest.assigned` patterns once `anchors.plan_base_sha` is set: the plan's patterns once the plan is approved, or, in a build without spec work, the shaping's expected paths once the shaping is approved (router design, *Shaping and Spec Work*). Approving the plan or the shaping approves changing the existing code it says to change. In `delivery` mode the plan is approved without a pause; choosing that mode is the user's approval of the plan in advance, with the same effect.
 
-A Forge commit that is `anchors.plan_base_sha` or one of its ancestors is a planning commit the user approved with the plan, and is exempt from the human-authored line checks. A `forge-planner` commit after `plan_base_sha` is exempt too: it can change only plan paths, and the user approved it at the pause that caused it (the findings sign-off for a planner repair). Trailers and boundaries of every Forge commit are still checked. A marker change the exception allows is exempt as well: it changes no requirement text, and the boundary check verifies that it changed nothing else. The marker change does move the line's blame origin to that Forge commit, which matters to no later check because the line's text is unchanged.
+A Forge commit that is `anchors.plan_base_sha` or one of its ancestors is a planning commit the user approved with the plan, and is exempt from the human-authored line checks. A `forge-spec-writer` commit after `plan_base_sha` is exempt too: it can change only plan paths, and the user approved it at the pause that caused it (the findings sign-off for a spec-writer repair). Trailers and boundaries of every Forge commit are still checked. A marker change the exception allows is exempt as well: it changes no requirement text, and the boundary check verifies that it changed nothing else. The marker change does move the line's blame origin to that Forge commit, which matters to no later check because the line's text is unchanged.
 
 For each file the commit changes, the gate takes the commit's diff against its parent with no context (`-U0`) and collects the line ranges the commit removes or replaces on the parent side. It blames exactly those lines in the parent (`git blame --porcelain -L … <commit>^ -- <path>`). Each blamed line has an origin commit and an origin line number; the line is human-authored when its origin commit has no `Forge-Agent` trailer.
 
@@ -101,7 +101,7 @@ Identities, not line numbers, are compared because the line numbers of an approv
 
 ## Human-Line Query
 
-`human-lines --path P --agent AGENT --state STATE_JSON` returns the line ranges of `P` at `HEAD` that are protected human-authored lines, applying the baseline rule above and leaving out every line covered by an approval for `AGENT` and `P` (*Approvals*). A spoke uses it before editing a file to know which lines it would need approval for, rather than discovering a violation after it commits; after the user approves a change, the approved lines no longer appear. For `forge-planner` it returns no ranges, because planner commits are exempt.
+`human-lines --path P --agent AGENT --state STATE_JSON` returns the line ranges of `P` at `HEAD` that are protected human-authored lines, applying the baseline rule above and leaving out every line covered by an approval for `AGENT` and `P` (*Approvals*). A spoke uses it before editing a file to know which lines it would need approval for, rather than discovering a violation after it commits; after the user approves a change, the approved lines no longer appear. For `forge-spec-writer` it returns no ranges, because spec-writer commits are exempt.
 
 ## Command Interface
 
@@ -134,10 +134,10 @@ Each finding carries `kind` and `severity` (`error` unless the table says otherw
 
 | Decision | Chosen | Alternatives Considered | Rationale |
 |---|---|---|---|
-| Who keeps spec markers current | QA and dev `full` and `repair` commits, with marker-only changes the gate checks line by line | A router commit with planner trailers before final verification; a planner close-out dispatch; the user | Markers belong with the commits that change the tests and tags behind them, as linked-intent development expects. The narrow rule keeps every other byte of a spec file out of those agents' reach, and the router stays a writer of state only. |
+| Who keeps spec markers current | QA and dev `full` and `repair` commits, with marker-only changes the gate checks line by line | A router commit with spec-writer trailers before final verification; a spec-writer close-out dispatch; the user | Markers belong with the commits that change the tests and tags behind them, as linked-intent development expects. The narrow rule keeps every other byte of a spec file out of those agents' reach, and the router stays a writer of state only. |
 | Human-line rule | Modifying or deleting a protected human line needs approval; insertions between protected lines are warnings | Any change to a file with human lines needs approval; insertions between human lines need approval | Agents must be able to add code beside human code; the rule protects what the human wrote, and the warning keeps insertions into human code visible at review without blocking. Detecting "inside a human function" from neighbouring lines is too approximate to block on. |
-| Pre-existing code | Covered by plan approval within the plan's assigned paths | Protected everywhere; never protected | Protecting all of a brownfield codebase would put an approval on nearly every dev step; never protecting it would let agents rewrite code the plan did not mention. |
-| Planning commits | Every `forge-planner` commit is exempt from the human-line checks; trailers and boundaries still checked | Human-line checks apply to planner commits; exempt only up to `plan_base_sha` | The planner revises existing design docs, which are human-authored; the user reviews those edits at plan approval, and planner repairs only follow a findings sign-off, so an approval per line would repeat that review. Trailers and boundaries cost nothing to check and catch a planner writing outside `docs/`. |
+| Pre-existing code | Covered by plan approval within the plan's assigned paths, or in a build without spec work by the shaping approval within its expected paths | Protected everywhere; never protected | Protecting all of a brownfield codebase would put an approval on nearly every dev step; never protecting it would let agents rewrite code the plan did not mention. |
+| Planning commits | Every `forge-spec-writer` commit is exempt from the human-line checks; trailers and boundaries still checked | Human-line checks apply to spec-writer commits; exempt only up to `plan_base_sha` | The spec writer revises existing design docs, which are human-authored; the user reviews those edits at plan approval, and spec-writer repairs only follow a findings sign-off, so an approval per line would repeat that review. Trailers and boundaries cost nothing to check and catch a spec writer writing outside `docs/`. |
 | Approved lines in the human-line query | Left out for the approved agent | Reported; the spoke reconciles approvals itself | A spoke dispatched again after an approval would otherwise see the same lines protected and ask again. Matching identities is mechanical. |
 | Commits examined | First-parent chain of the range | Every commit in the range | Merging another branch in brings other workstreams' Forge commits, whose approvals live in other workstreams' state. |
 | Approval matching | Blame line identities (origin commit, origin line) | Line numbers at approval time | Identities survive edits elsewhere in the file; line numbers would silently cover the wrong lines after the first insertion above them. |
