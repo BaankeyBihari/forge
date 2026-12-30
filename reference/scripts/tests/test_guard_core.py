@@ -8,6 +8,8 @@ scratchpad_dir, tool_name, tool_input, and `target` (write tools) or `command` (
 import fcntl
 import json
 import os
+import re
+import textwrap
 import threading
 import time
 from pathlib import Path
@@ -578,7 +580,7 @@ def test_hash_inside_an_open_construct_is_kept(ctx):
         "echo +( #b); git push",
         "echo @( #b); git push",
         "echo !( #b); git push",
-        'echo "$(ls # ; git push\n)"',
+        'echo "$(ls # x)"; git push',
         "echo ${x:-$(ls # ; git push\n)}",  # open at an outer depth
     ])
     # once the construct is closed, a # starts a comment again
@@ -1090,3 +1092,14 @@ def test_shape_md_is_written_only_by_the_dispatched_planner_in_shape_or_repair(c
     for agent in AGENTS:
         d = write(ctx, agent, ctx.sd / "shape.md")
         assert d["allow"] is (allowed and agent == "forge-planner"), agent
+
+
+# @spec GUARD-CMD-001, GUARD-CMD-018, GUARD-CMD-020
+def test_ci_wait_commands_are_read_whole_and_allowed_for_scout(ctx):
+    ci = REPO_REFERENCE / "skills/forge-github-gh/references/ci.md"
+    blocks = [textwrap.dedent(b) for b in re.findall(r"^ *```bash\n(.*?)^ *```", ci.read_text(), re.M | re.S)]
+    definitions = next(b for b in blocks if "read_ci()" in b)
+    commands = [re.sub(r"<[a-z]+>", "x", b.replace("<definitions>\n", definitions)) for b in blocks]
+    assert len(commands) == 4
+    assert_allowed(ctx, commands, agent="forge-scout")
+    assert_blocked(ctx, [c + "git push\n" for c in commands], agent="forge-scout")
