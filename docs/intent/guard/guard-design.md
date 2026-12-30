@@ -131,14 +131,16 @@ Inside double quotes, the scan raises an error, which blocks the call, where a w
 - the body has no delimiter line, or its `$(...)` closes before the body starts (`"$(cat <<EOF)"`);
 - a body line starts with the delimiter and holds a `)` later on (`EOF)"`): bash 5.3 ends the body there and zsh does not;
 - the delimiter is empty and unquoted, starts with an unquoted `#`, or holds a `$`, backquote, backslash, or newline once its quotes are removed;
-- a comment or here-document is inside both backquotes and double quotes, whichever is outermost.
+- a comment or here-document is inside both backquotes and double quotes, whichever is outermost;
+- a `#` starts a word inside a `((` or `$((` within double quotes: the shell may read the parentheses as nested subshells and the `#` as a comment.
 
 The splitting leaves these known limits, where a command or option the shell uses is not checked:
 
 - commands inside backquotes, or inside a `$(...)` within double quotes, are not looked for;
 - an unquoted expansion or process substitution that holds a separator character ends its command early, which hides the options after it: `git push $(echo origin) --force`, `git push ${x:-;} --force`, `git push $((1|2)) --force`, `git push <(ls) --force`. The command inside an unquoted `$(...)` is still checked, so `x=$(git push)` is blocked;
-- in a comment the scan keeps (backquotes outside double quotes, or two subshells opened as `((`, also inside a quoted `$(...)`), an apostrophe can pair with one in a later kept comment and hide the commands between them, and a trailing backslash joins the next line to the comment;
+- in a comment the scan keeps (backquotes or two subshells opened as `((`, both outside double quotes), an apostrophe can pair with one in a later kept comment and hide the commands between them, and a trailing backslash joins the next line to the comment;
 - two apostrophes in separate here-documents outside double quotes (`don't` in one, `isn't` in the next), including in an unquoted `$(...)`, read as one quoted string, which hides a command between them;
+- a here-document in two subshells opened as `((` or `$((` inside double quotes is taken for a shift, so quotes in its body can hide a command in the same way;
 - macOS's bash 3.2 reads quotes and parentheses in the body of a here-document inside a quoted `$(...)` as part of the command, so a body written for it can close the `$(...)` early and run a command the guard takes for body text. The guard follows bash 5.3 and zsh;
 - outside double quotes, a body line starting with `#` is dropped as a comment, though in a here-document with an unquoted delimiter the shell runs a `$(...)` on that line;
 - a `case` pattern inside a quoted command substitution: in `echo "$(case x in x) echo "b # c";; esac)"; git push`, the pattern's lone `)` closes the `$(` early in the scan, so the `#` is taken for a comment and the push is allowed.
