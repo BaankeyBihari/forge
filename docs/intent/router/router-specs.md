@@ -119,6 +119,8 @@ Design: `router-design.md`. Implementation: `reference/scripts/next_step.py`.
 - [x] **ROUTE-BUILD-028**: When a `build`-flow workstream's reporter returns `REPORT_SENT`, or the user answers its `report_approval` with `skip`, `next_step.py` shall go to `CI_WATCH`.
 - [x] **ROUTE-BUILD-029**: When `forge-scout` returns `CI_GREEN` in `CI_WATCH`, `next_step.py` shall return `close`.
 - [x] **ROUTE-BUILD-030**: When `forge-scout` returns `CI_NONE` in `CI_WATCH`, `next_step.py` shall pause `ci_none`; on `approve` it shall return `close`, and on `wait` re-dispatch `CI_WATCH`.
+- [ ] **ROUTE-BUILD-048**: When `next_step.py` pauses `ci_none` for an envelope whose `summary` holds any non-whitespace character, the pause's question shall be that `summary`, without leading or trailing whitespace, followed by a space and "Close the workstream, or wait and watch again?".
+- [ ] **ROUTE-BUILD-049**: When `next_step.py` pauses `ci_none` for an envelope whose `summary` is missing, empty, or only whitespace, the pause's question shall be "No CI runs found. Close the workstream, or wait and watch again?".
 - [x] **ROUTE-BUILD-031**: When `forge-verifier` returns `PASS` in `RECONCILE`, `next_step.py` shall replace `scope_manifest.completed` and `scope_manifest.remaining` with the envelope's `scope`, go to `lifecycle.after_reconcile`, and set `lifecycle.after_reconcile` to `null`.
 
 ## Shaping and spec work
