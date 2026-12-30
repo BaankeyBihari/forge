@@ -31,7 +31,10 @@ CLASS_OWNER = {"test": "forge-qa", "plan": "forge-spec-writer", "production": "f
 PARTITION_OWNER = {"planner": "forge-planner", "spec-writer": "forge-spec-writer",
                    "qa": "forge-qa", "dev": "forge-dev",
                    "verifier": "forge-verifier", "reviewer": "forge-reviewer", "scout": "forge-scout"}
-SEPARATORS = {";", "&&", "||", "|", "&", "(", ")", "|&", ";;"}
+SEPARATORS = set(";&|()")
+# Stand-ins for quoted or escaped separator characters, so shlex's tokens show which ones separate.
+HIDE = str.maketrans({c: chr(0xE000 + i) for i, c in enumerate(";&|()\n")})
+SHOW = str.maketrans({chr(0xE000 + i): c for i, c in enumerate(";&|()\n")})
 GIT_VALUE_OPTIONS = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env"}
 GIT_FORBIDDEN = {"merge", "checkout", "switch", "worktree", "rebase", "reset", "clean", "stash", "restore",
                  "update-ref", "filter-branch"}
@@ -182,17 +185,101 @@ def check_write(agent, call, sd, state):
 # ------------------------------------------------------------------ commands
 
 
+def _scan(command):
+    """command for shlex: continued lines joined, comments dropped, quoted separators hidden.
+
+    One pass that tracks quotes and open brackets. Every decision looks back at `prev`, never
+    ahead, so a continued line cannot split a two-character opener such as `$(`.
+    """
+    out = []
+    stack = []  # open constructs as [closer, comments_ok, plain_parentheses]
+    prev = ""   # last unquoted, unescaped character; "w" inside a word; "" at the start
+    i, n = 0, len(command)
+    while i < n:
+        c = command[i]
+        i += 1
+        quoted = any(f[0] == '"' for f in stack)
+        # inside double quotes, not counting ${ and $[ within them
+        in_dq = next((f[0] for f in reversed(stack) if f[0] not in "}]"), None) == '"'
+        top = stack[-1][0] if stack else None
+        if c == "\\" and i < n:
+            if command[i] != "\n":
+                out.append(c + command[i].translate(HIDE))
+                prev = "w"
+            i += 1
+            continue
+        if c == "#" and not in_dq and prev in ("", " ", "\t", "\n", ";", "&", "|", "(", ")", "<", ">") \
+                and all(f[1] for f in stack):
+            end = command.find("\n", i)
+            i = n if end < 0 else end
+            continue
+        if c == "'" and not in_dq:  # read the whole string; in $'...' a \' does not end it
+            ansi, body = prev == "$", ""
+            while i < n and command[i] != "'":
+                step = 2 if ansi and command[i] == "\\" else 1
+                body += command[i:i + step]
+                i += step
+            body = body.translate(HIDE)
+            if quoted:  # within a shlex double-quoted string
+                body = "'" + body.replace("\\", "\\\\").replace('"', '\\"')
+            else:
+                body = "'" + body.replace("'", "'\\''")
+            out.append(body + command[i:i + 1])
+            i += 1
+            prev = "w"
+            continue
+        after = "w"
+        if c == '"':
+            if top == '"':
+                stack.pop()
+            else:
+                stack.append(['"', False, False])
+            if quoted and (top != '"' or any(f[0] == '"' for f in stack)):
+                c = '\\"'  # a nested quote must not end shlex's string
+        elif c == "`":
+            opened = next((k for k, f in enumerate(stack) if f[0] == "`"), None)
+            if opened is None:
+                stack.append(["`", False, False])
+            else:
+                del stack[opened:]
+        elif c == "(" and (not in_dq or prev == "$"):
+            extended = prev != "" and prev in "?*+@!"
+            frame = [")", not extended, not (extended or prev in ("$", "<", ">", "="))]
+            if prev == "(":  # (( reads as arithmetic, both parentheses
+                frame[1:] = stack[-1][1:] = [False, False]
+            stack.append(frame)
+            after = "("
+        elif c == "{" and prev == "$":
+            stack.append(["}", False, False])
+        elif c == "[" and (prev == "$" or top == "]"):
+            stack.append(["]", False, False])
+        elif c in ")}]" and c == top:
+            if stack.pop()[2]:
+                after = ")"
+        elif c == "$":
+            after = "w" if prev == "$" else "$"  # $$ is a variable
+        elif c in " \t\n;&|<>=?*+@!":
+            after = c
+        if quoted:
+            out.append(c.translate(HIDE))
+        else:
+            out.append(" ; " if c == "\n" else c)
+        prev = after
+    return "".join(out)
+
+
 def split_parts(command):
-    lexer = shlex.shlex(command.replace("\n", ";"), posix=True, punctuation_chars=True)
+    lexer = shlex.shlex(_scan(command), posix=True, punctuation_chars=True)
     lexer.whitespace_split = True
+    lexer.commenters = ""  # _scan drops comments; shlex would also start one inside a word
     parts, current = [], []
     for token in lexer:
-        if token in SEPARATORS:
+        if token and set(token) <= SEPARATORS:
             if current:
                 parts.append(current)
             current = []
         else:
-            current.append(token)
+            current.append(token.translate(SHOW))
     if current:
         parts.append(current)
     return parts
@@ -329,6 +416,7 @@ def _check_words(agent, words, depth=0, writes=()):
 # @spec GUARD-CMD-001, GUARD-CMD-002, GUARD-CMD-003, GUARD-CMD-004, GUARD-CMD-005, GUARD-CMD-006
 # @spec GUARD-CMD-007, GUARD-CMD-008, GUARD-CMD-009, GUARD-CMD-010, GUARD-CMD-011, GUARD-CMD-012
 # @spec GUARD-CMD-013, GUARD-CMD-014, GUARD-CMD-015, GUARD-CMD-016, GUARD-TRK-001, GUARD-TRK-002, GUARD-TRK-003
+# @spec GUARD-CMD-017, GUARD-CMD-018, GUARD-CMD-019, GUARD-CMD-020, GUARD-CMD-021, GUARD-CMD-022, GUARD-CMD-023
 def check_command(agent, command, depth=0, writes=()):
     for words in split_parts(command):
         found = _check_words(agent, words, depth, writes)
