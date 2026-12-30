@@ -788,7 +788,7 @@ def with_context_refs(r, refs):
 def test_plan_revise_keeps_context_refs(r):
     r.patch(identity={"issue": "https://github.com/acme/widgets/issues/1"})
     r.start()
-    previous = r.result("OK")["invoke"]["context_refs"]
+    previous = r.shape(r.result("OK"))["invoke"]["context_refs"]
     r.result("READY_FOR_QA", scope={"assigned": ["src/**"]})
     revised = r.user("revise", notes="split the parser")
     assert previous and keeps_refs(revised["invoke"]["context_refs"], previous), revised["invoke"]
@@ -3051,7 +3051,7 @@ def with_notes(r, notes):
 def test_build_047_ready_for_qa_sets_plan_input(r):
     r.patch(identity={"issue": "https://github.com/acme/widgets/issues/1"})
     r.start()
-    r.result("OK")
+    r.shape(r.result("OK"))
     dispatch_id = r.state()["lifecycle"]["dispatched"]["dispatch_id"]
     r.result("READY_FOR_QA", scope={"assigned": ["src/**"]})
     assert r.state()["lifecycle"]["plan_input"] == str(r.sd / "envelopes" / f"{dispatch_id}.json")
