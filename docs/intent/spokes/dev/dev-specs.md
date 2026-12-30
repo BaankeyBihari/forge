@@ -10,6 +10,8 @@ Every spec here describes what the `forge-dev` skill tells dev to do. Deferred (
 - [D] **SPOKE-DEV-MODE-002**: When dispatched with mode `full`, the `forge-dev` skill shall tell dev to write production code for everything in scope, run the tests in scope, and return `IMPLEMENTATION_COMPLETE`.
 - [D] **SPOKE-DEV-MODE-003**: When dispatched with mode `repair`, the `forge-dev` skill shall tell dev to change production code as the `delta` or finding in `notes` says and return `REPAIR_COMMITTED`, or `ERROR` describing a test or contract that stands in the way.
 
+- [D] **SPOKE-DEV-MODE-004**: When dispatched with mode `full` while `lifecycle.spec_work` is `false`, the `forge-dev` skill shall tell dev to work from `task.md` and `shape.md` in `context_refs`, change the production paths of `assigned_scope`, and run the whole test suite in place of the tests in scope, so the change leaves the existing tests passing.
+
 ## Implementation
 
 - [D] **SPOKE-DEV-IMPL-001**: The `forge-dev` skill shall tell dev in a LID repository to annotate the entry point of each specified behavior with `@spec` and its EARS IDs.

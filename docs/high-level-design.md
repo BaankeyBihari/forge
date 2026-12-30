@@ -17,7 +17,7 @@ The **Hub** is the `/forge` skill (the Commander) running in the user's main Cla
 | Spoke | Role | Writes |
 |---|---|---|
 | `forge-planner` | Shaping the task into a short plan and deciding whether it needs spec work; in idea and triage workstreams, a proposal | Nothing in the repo; `shape.md` in workstream state, or in idea and triage workstreams `proposal.md` |
-| `forge-spec-writer` | Spec work, when the shaping calls for it: design and specs (LID stages 1–4), or a `PLAN.md` for non-LID repos | `.lid/**`, `docs/**`, `PLAN.md` |
+| `forge-spec-writer` | Spec work, when the shaping calls for it: design and specs (LID stages 1–4), or a `PLAN.md` for non-LID repos | `docs/**`, `PLAN.md` |
 | `forge-qa` | Tests (skeletons, full tests, contract repairs) | Test paths; spec markers, set by script |
 | `forge-dev` | Production code (stubs, full implementation) | Production paths; spec markers, set by script; never tests |
 | `forge-verifier` | Mechanical gate: trailers, boundaries, test run, arrow audit, scope delta | Nothing in the repo |

@@ -4,37 +4,32 @@ Design: `planner-design.md`. Implementation: `reference/skills/forge-planner/SKI
 
 Every spec here describes what the `forge-planner` skill tells the planner to do. Deferred (`[D]`) until the sandbox scenario run checks them: no automated test can verify what a skill tells an agent to do.
 
-## Modes
+## Shaping
 
-- [D] **SPOKE-PLAN-MODE-001**: When dispatched with mode `strict`, the `forge-planner` skill shall tell the planner to complete exactly the LID stage its phase names — `PLAN_S1` the HLD, `PLAN_S2` the LLDs, `PLAN_S3` the EARS specs, `PLAN_S4` the edge audit — following the `linked-intent-dev` skill's phase of the same content.
-- [D] **SPOKE-PLAN-MODE-002**: The `forge-planner` skill shall tell the planner in mode `strict` to return `STAGE_COMPLETE` from `PLAN_S1` through `PLAN_S3` and `READY_FOR_QA` from `PLAN_S4`.
-- [D] **SPOKE-PLAN-MODE-003**: When dispatched with mode `auto`, the `forge-planner` skill shall tell the planner to complete every remaining LID stage in order in one dispatch and return `READY_FOR_QA`.
-- [D] **SPOKE-PLAN-MODE-004**: The `forge-planner` skill shall tell the planner in mode `auto`, when re-dispatched after a council ruling, to go through every LID stage again in order, keeping what still holds under the ruling and completing or changing the rest.
-- [D] **SPOKE-PLAN-MODE-005**: When dispatched with mode `naive`, the `forge-planner` skill shall tell the planner to write `PLAN.md` at the repository root with the goal, the approach, the scope patterns, the tests to write, and open items, replacing any existing `PLAN.md`, and to return `READY_FOR_QA`.
-- [D] **SPOKE-PLAN-MODE-006**: When dispatched with mode `repair`, the `forge-planner` skill shall tell the planner to change the plan as the findings in `notes` say and return `REPAIR_COMMITTED`, with `scope.assigned` when the change alters which paths the plan touches.
+- [D] **SPOKE-PLAN-SHAPE-001**: When dispatched with mode `shape`, the `forge-planner` skill shall tell the planner to read the task, the scout's brief when `context_refs` name the `scout/` directory, and the code the change would land in, then write `shape.md` in the workstream's state directory and return `SHAPE_READY`.
+- [D] **SPOKE-PLAN-SHAPE-002**: The `forge-planner` skill shall tell the planner in mode `shape` to commit nothing and change no file in the worktree.
+- [D] **SPOKE-PLAN-SHAPE-003**: The `forge-planner` skill shall tell the planner in mode `shape` to write `shape.md` as Markdown holding the approach, the repository path patterns the change is expected to touch, and the spec call with its reason.
+- [D] **SPOKE-PLAN-SHAPE-004**: The `forge-planner` skill shall tell the planner in mode `shape` to write `shape.md` whole on every dispatch that returns `SHAPE_READY`.
+- [D] **SPOKE-PLAN-SHAPE-005**: The `forge-planner` skill shall tell the planner in mode `shape`, when `context_refs` name an earlier `shape.md`, to start from it and change what `notes` ask for.
+- [D] **SPOKE-PLAN-SHAPE-006**: The `forge-planner` skill shall tell the planner in mode `shape` to leave `shape.md` as it was when returning `CONCERNS` or `ERROR`.
+- [D] **SPOKE-PLAN-SHAPE-007**: The `forge-planner` skill shall tell the planner to return with `SHAPE_READY` a boolean `spec_needed`, a one-line `spec_reason`, and a `scope.assigned` of the expected path patterns in the gate's glob syntax.
+- [D] **SPOKE-PLAN-SHAPE-008**: The `forge-planner` skill shall tell the planner in mode `shape`, while `config.repo_mode` is `LID`, to set `spec_needed` to `false` only when the change is purely non-logic (typos, comments, formatting) and to `true` otherwise.
+- [D] **SPOKE-PLAN-SHAPE-009**: The `forge-planner` skill shall tell the planner in mode `shape`, while `config.repo_mode` is not `LID`, to set `spec_needed` to `false` only when the repository's docs state no spec convention a change of this kind must follow and the change adds or alters no behavior, however many files it touches, and to `true` otherwise.
+- [D] **SPOKE-PLAN-SHAPE-010**: The `forge-planner` skill shall tell the planner in mode `shape` to set `spec_needed` to `true` whenever an expected path is a test path or a plan path, or the change needs new tests, whatever the repository kind.
 
-## Stages
+## Repairs
 
-- [D] **SPOKE-PLAN-STAGE-001**: The `forge-planner` skill shall tell the planner to commit each LID stage's output separately with that stage's `Forge-Stage`, using `forge_spoke.py commit --stage` in mode `auto`.
-- [D] **SPOKE-PLAN-STAGE-002**: The `forge-planner` skill shall tell the planner, when a stage needs no change, to commit nothing for it and say so in the summary.
-- [D] **SPOKE-PLAN-STAGE-003**: The `forge-planner` skill shall tell the planner to land the edge audit's resolutions as narrowing edits to the EARS specs within stage 4.
+- [D] **SPOKE-PLAN-REPAIR-001**: When dispatched with mode `repair`, the `forge-planner` skill shall tell the planner to apply the shaping fixes in `notes` by rewriting `shape.md` whole, to commit nothing, and to return `REPAIR_COMMITTED`.
+- [D] **SPOKE-PLAN-REPAIR-002**: The `forge-planner` skill shall tell the planner in mode `repair` to return `scope.assigned` with `REPAIR_COMMITTED` when the repair changes the expected paths while `lifecycle.spec_work` is `false`, and never while `lifecycle.spec_work` is not `false`.
 
 ## Forks
 
-- [D] **SPOKE-PLAN-FORK-001**: The `forge-planner` skill shall tell the planner in modes `strict`, `auto`, and `naive`, when a requirement has more than one plausible reading that the task, the issue, and the repository do not settle, to return `CONCERNS` with each reading and its consequences in `escalation.details`, and never to choose a reading itself.
-- [D] **SPOKE-PLAN-FORK-002**: The `forge-planner` skill shall tell the planner in modes `strict`, `auto`, and `naive` to commit the work finished before a fork, before returning `CONCERNS`.
+- [D] **SPOKE-PLAN-FORK-008**: The `forge-planner` skill shall tell the planner in mode `shape`, when a requirement has more than one plausible reading that the task, the issue, and the code do not settle, to return `CONCERNS` with each reading and its consequences in `escalation.details`, and never to choose a reading itself.
 - [D] **SPOKE-PLAN-FORK-003**: The `forge-planner` skill shall tell the planner in mode `repair` to return `ERROR` describing a fork it finds, instead of `CONCERNS`.
-- [D] **SPOKE-PLAN-FORK-004**: When re-dispatched in mode `strict`, `auto`, `naive`, or `propose` after an approved council ruling, the `forge-planner` skill shall tell the planner to apply the option whose label the `council_decisions` entry for the ruling's blocker holds in `option`, as the decision matrix describes that option, reading the matrix for its reasons.
-- [D] **SPOKE-PLAN-FORK-005**: When re-dispatched in mode `strict`, `auto`, `naive`, or `propose` after an approved council ruling, the `forge-planner` skill shall tell the planner that the decision matrix of that ruling is the last entry of `context_refs`, and that its file name, `council/<blocker id>-matrix-<timestamp>.md`, names the blocker whose `council_decisions` entry holds the approved option.
-- [D] **SPOKE-PLAN-FORK-006**: The `forge-planner` skill shall tell the planner, when re-dispatched in mode `strict`, `auto`, `naive`, or `propose` after an approved council ruling, that `notes` hold the blocked dispatch's `notes`, when it had any, followed by the approved option's `delta`, when the council gave one, and to apply that `delta` as a change to the request those earlier `notes` make.
-- [D] **SPOKE-PLAN-FORK-007**: The `forge-planner` skill shall tell the planner, when re-dispatched in mode `strict`, `auto`, `naive`, or `propose` after an approved council ruling whose approved option has an empty `delta`, to apply that option from the decision matrix alone, together with the blocked dispatch's `notes` when `notes` carry any.
-
-## Scope and revisions
-
-- [D] **SPOKE-PLAN-SCOPE-001**: The `forge-planner` skill shall tell the planner to return with `READY_FOR_QA` a `scope.assigned` of path patterns, in the gate's glob syntax, naming the areas the plan expects to change and covering every test and production path it expects to add or change, without plan paths, and to return an empty list when the plan changes only plan paths.
-- [D] **SPOKE-PLAN-SCOPE-002**: The `forge-planner` skill shall tell the planner to name in the summary of a `READY_FOR_QA` envelope, with its path, every edit to a test or production path the plan as a whole makes that no test will check, not only those the current dispatch added, such as an `@spec` tag, a comment, or prose in a profile or skill reference.
-- [D] **SPOKE-PLAN-REV-001**: When re-dispatched after `revise`, the `forge-planner` skill shall tell the planner to change what the user's `notes` ask for and commit each change under the stage it belongs to.
-- [D] **SPOKE-PLAN-DEFER-001**: The `forge-planner` skill shall tell the planner to mark with `D` each spec whose behavior no automated test can verify, and to state in that spec file why it is deferred.
+- [D] **SPOKE-PLAN-FORK-004**: When re-dispatched in mode `shape` or `propose` after an approved council ruling, the `forge-planner` skill shall tell the planner to apply the option whose label the `council_decisions` entry for the ruling's blocker holds in `option`, as the decision matrix describes that option, reading the matrix for its reasons.
+- [D] **SPOKE-PLAN-FORK-005**: When re-dispatched in mode `shape` or `propose` after an approved council ruling, the `forge-planner` skill shall tell the planner that the decision matrix of that ruling is the last entry of `context_refs`, and that its file name, `council/<blocker id>-matrix-<timestamp>.md`, names the blocker whose `council_decisions` entry holds the approved option.
+- [D] **SPOKE-PLAN-FORK-006**: The `forge-planner` skill shall tell the planner, when re-dispatched in mode `shape` or `propose` after an approved council ruling, that `notes` hold the blocked dispatch's `notes`, when it had any, followed by the approved option's `delta`, when the council gave one, and to apply that `delta` as a change to the request those earlier `notes` make.
+- [D] **SPOKE-PLAN-FORK-007**: The `forge-planner` skill shall tell the planner, when re-dispatched in mode `shape` or `propose` after an approved council ruling whose approved option has an empty `delta`, to apply that option from the decision matrix alone, together with the blocked dispatch's `notes` when `notes` carry any.
 
 ## Proposal
 
@@ -62,5 +57,4 @@ Every spec here describes what the `forge-planner` skill tells the planner to do
 
 ## Boundaries
 
-- [D] **SPOKE-PLAN-BOUND-001**: The `forge-planner` skill shall tell the planner in every mode other than `propose` to change only `PLAN.md` at the repository root and paths under `docs/`.
-- [D] **SPOKE-PLAN-BOUND-002**: The `forge-planner` skill shall tell the planner to plan with LID stages only while `config.repo_mode` is `LID`, and never to add LID structure to a repository that has none.
+- [D] **SPOKE-PLAN-BOUND-003**: The `forge-planner` skill shall tell the planner in every mode to write no path in the repository, its only writes besides its result envelope and memory entry being `shape.md` in mode `shape` or `repair` and `proposal.md` in mode `propose`, both in the workstream's state directory.
