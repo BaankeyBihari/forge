@@ -587,7 +587,7 @@ def test_new_initializes_everything(workstream):
     state = read_state(workstream["state_path"])
     assert state["schema_version"] == 1
     assert state["lifecycle"]["current_phase"] == "INIT"
-    for part in ["hub", "shared", "planner", "qa", "dev", "verifier", "reviewer", "scout"]:
+    for part in ["hub", "shared", "planner", "spec-writer", "qa", "dev", "verifier", "reviewer", "scout"]:
         assert (sd / "memory" / part).is_dir()
     assert (sd / "scout").is_dir() and (sd / "council").is_dir() and (sd / "envelopes").is_dir()
     lock = json.loads((sd / "lock.json").read_text())
@@ -1965,9 +1965,3 @@ def test_ws_promote_014_promote_object_missing_or_empty_issue_or_proposal_return
 def test_ws_promote_015_promote_non_object_lifecycle_promote_returns_state_invalid_naming_lifecycle_promote(source, value):
     set_promote(source, value)
     assert_invalid_promote_changes_nothing(source, ["lifecycle.promote"])
-
-
-# @spec WS-NEW-019
-@pytest.mark.skip(reason="skeleton")
-def test_ws_new_019_new_creates_the_spec_writer_memory_partition():
-    pass

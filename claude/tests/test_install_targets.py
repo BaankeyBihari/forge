@@ -20,7 +20,7 @@ PRESETS = ["balanced", "sonnet", "opus", "fable-opus", "fable"]
 TOP = ["opus", "sonnet", "opus", "fable", "fable"]
 MID = ["sonnet", "sonnet", "opus", "opus", "fable"]
 LOW = ["haiku", "sonnet", "sonnet", "sonnet", "sonnet"]
-ROWS = {"forge-planner": TOP, "forge-reviewer": TOP,
+ROWS = {"forge-planner": TOP, "forge-spec-writer": TOP, "forge-reviewer": TOP,
         "forge-qa": MID, "forge-dev": MID, "forge-verifier": MID, "forge-council": MID,
         "forge-scout": LOW, "forge-publisher": LOW, "forge-reporter": LOW}
 
@@ -474,7 +474,7 @@ def check_preset(install, checkout, home, preset, names):
 def test_preset_models_planner_reviewer_personas(install, checkout, home, preset):
     personas = [a for a in agents(checkout) if a.startswith("forge-council-")]
     assert personas
-    check_preset(install, checkout, home, preset, ["forge-planner", "forge-reviewer", *personas])
+    check_preset(install, checkout, home, preset, ["forge-planner", "forge-spec-writer", "forge-reviewer", *personas])
 
 
 @pytest.mark.parametrize("preset", PRESETS)
@@ -781,9 +781,3 @@ def test_reinstall_keeps_recorded_settings_created(install, home):
     ok(install())
     ok(install())
     assert entry(home, global_config(home))["settings_created"] is True
-
-
-# @spec INST-MODEL-004
-@pytest.mark.skip(reason="skeleton")
-def test_inst_model_004_presets_give_spec_writer_the_planner_model():
-    pass

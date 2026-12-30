@@ -13,7 +13,7 @@ AGENTS = Path(__file__).resolve().parents[3] / "claude" / "agents"
 EDIT_TOOLS = {"Read", "Grep", "Glob", "Bash", "Write", "Edit"}
 READ_TOOLS = {"Read", "Grep", "Glob", "Bash", "Write"}
 PERSONAS = ["pm", "architect", "sec-ops", "debugger", "senior-dev", "critic"]
-SPOKES = ["forge-planner", "forge-qa", "forge-dev", "forge-verifier", "forge-reviewer", "forge-scout",
+SPOKES = ["forge-planner", "forge-spec-writer", "forge-qa", "forge-dev", "forge-verifier", "forge-reviewer", "forge-scout",
           "forge-publisher", "forge-reporter", "forge-council"]
 
 
@@ -64,7 +64,7 @@ def assert_profile(name, model, tools, skills):
 # @spec SPOKE-PROTO-PROF-001
 def test_planner_profile():
     assert_profile("forge-planner", "opus", EDIT_TOOLS,
-                   {"forge-spoke", "forge-memory", "forge-planner", "linked-intent-dev"})
+                   {"forge-spoke", "forge-memory", "forge-planner"})
 
 
 # @spec SPOKE-PROTO-PROF-002
@@ -121,13 +121,7 @@ def test_spoke_body_names_agent_and_forge_spoke(name):
     assert "forge-spoke" in body
 
 
-# @spec SPOKE-PROTO-PROF-001
-@pytest.mark.skip(reason="skeleton")
-def test_spoke_proto_prof_001_planner_profile_preloads_no_linked_intent_dev():
-    pass
-
-
 # @spec SPOKE-PROTO-PROF-011
-@pytest.mark.skip(reason="skeleton")
-def test_spoke_proto_prof_011_spec_writer_profile_sets_model_tools_and_skills():
-    pass
+def test_spec_writer_profile():
+    assert_profile("forge-spec-writer", "opus", EDIT_TOOLS,
+                   {"forge-spoke", "forge-memory", "forge-spec-writer", "linked-intent-dev"})

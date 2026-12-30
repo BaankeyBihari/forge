@@ -85,14 +85,14 @@ def test_load_writes_nothing(ws):
 # @spec MEM-LOAD-001
 @pytest.mark.parametrize("agent, partitions", [
     ("hub", ["hub", "shared"]),
-    ("forge-planner", ["planner", "shared"]), ("forge-qa", ["qa", "shared"]), ("forge-dev", ["dev", "shared"]),
+    ("forge-planner", ["planner", "shared"]), ("forge-spec-writer", ["spec-writer", "shared"]), ("forge-qa", ["qa", "shared"]), ("forge-dev", ["dev", "shared"]),
     ("forge-verifier", ["verifier", "shared"]), ("forge-reviewer", ["reviewer", "shared"]),
     ("forge-scout", ["scout", "shared"]),
     ("forge-publisher", ["shared"]), ("forge-reporter", ["shared"]), ("forge-council", ["shared"]),
 ])
 def test_partitions_per_agent(ws, agent, partitions):
     sha = head(ws["worktree"])
-    for i, part in enumerate(["hub", "shared", "planner", "qa", "dev", "verifier", "reviewer", "scout"]):
+    for i, part in enumerate(["hub", "shared", "planner", "spec-writer", "qa", "dev", "verifier", "reviewer", "scout"]):
         entry(ws, part, sha, second=i)
     got = [e["partition"] for e in ok(load(ws, agent))["entries"]]
     assert got == partitions
@@ -318,9 +318,3 @@ def test_worktree_missing(ws, tmp_path):
     write_state(ws["state_path"], state)
     res = load(ws, "hub")
     assert res.json["status"] == "WORKTREE_MISSING" and str(tmp_path / "gone") in json.dumps(res.json)
-
-
-# @spec MEM-LOAD-001
-@pytest.mark.skip(reason="skeleton")
-def test_mem_load_001_load_gives_spec_writer_its_partition_then_shared():
-    pass
