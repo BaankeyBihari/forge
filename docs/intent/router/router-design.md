@@ -260,7 +260,7 @@ A row applies when the current phase and the accepted envelope status match. Pau
 | `PUBLISH` | `PUBLISH_REFUSED` | Pause `publish_approval` again, with the publisher's reason added to the question (*Publish without an origin*, below) |
 | `CI_WATCH` | `CI_GREEN` | `close` |
 | `CI_WATCH` | `CI_FAILED` | Blocker `CI_FAILED` |
-| `CI_WATCH` | `CI_NONE` | Pause `ci_none` → `approve`: `close`; `wait`: re-dispatch `CI_WATCH` |
+| `CI_WATCH` | `CI_NONE` | Pause `ci_none`, giving the scout's reason in the question (*No CI verdict*, below) → `approve`: `close`; `wait`: re-dispatch `CI_WATCH` |
 | `REPORT` | `REPORT_DRAFTED` | Pause `report_approval`, with `report_input` (the draft) in `context_refs` → `approve`: re-dispatch reporter `send`; `revise`: re-dispatch reporter `draft` with `notes`; `skip`: as for `REPORT_SENT` |
 | `REPORT` | `REPORT_SENT` | `CI_WATCH` |
 | `RECONCILE` | `PASS` | Replace `scope_manifest.completed` and `remaining` with the envelope's scope; go to `after_reconcile` and clear it |
@@ -302,6 +302,10 @@ A merge from another branch can bring in specs nobody has implemented yet; they 
 A repository can have no `origin` remote: a local-only project, or a sandbox. On every entry to `publish_approval`, including one raised again after `hold` or a refusal, the router runs `git remote get-url origin` in the worktree. When it fails, the pause's payload carries `no_origin: true` and the question gains a line saying push is unavailable; the options stay `approve` and `hold`, but `approve` with `option` `push` is `EVENT_INVALID` ("push needs an origin remote") and only `merge` is accepted. `no_origin` is meaningful only at `publish_approval`; it is recomputed at each entry, so a remote added or removed while paused is seen at the next entry. A user who cannot push then reaches `manual_merge`, and `done` closes the workstream without a `dropped` record.
 
 When `forge-publisher` returns `PUBLISH_REFUSED`, for any reason (no `origin` found late, a failed gate, a rejected push), the router pauses `publish_approval` again with `refused` set to the publisher's reason in the payload and the reason added to the question. The user chooses `merge` or `hold`, or `push` when an origin exists; `hold` is always offered, so the loop always ends. `hold` returns the pause without `refused`. A refusal is not counted by `attempt_limit`: each one passes through the user, whose answer starts a fresh count (*Attempt Limits*). `MERGE_BLOCKED` remains a stop: it names a conflict or missing base the user fixes outside Forge. The publisher keeps its own `origin` check as a backstop for a remote removed after the pause.
+
+### No CI verdict
+
+`CI_NONE` means the scout has no verdict to act on: nothing ran and nothing will, or the pull request was merged or closed before its checks all passed (scout design, *CI_WATCH*). Whether to close depends on which, so the `ci_none` question is the envelope's `summary`, which states the reason, followed by the choice to close the workstream or wait and watch again. When the `summary` is empty or only whitespace, the question says that no CI runs were found and offers the same choice.
 
 ## Transition Table — PR Review Flow
 
@@ -474,6 +478,7 @@ When the workstream directory holds `task.md` (the user's task description, writ
 | Publish approval | Always paused for the user, who chooses `push` or `merge` | Publish automatically after review | Pushing and merging are outward-facing and hard to undo. |
 | Refused or unavailable push | `publish_approval` offers only `merge` and `hold` without an `origin`, and returns after `PUBLISH_REFUSED` | Offer push regardless and stop on refusal; only return after refusal | A refusal that stops leaves a user who has no remote, or a rejected push, with no way to choose `merge`; they would merge by hand and close the workstream as dropped, so the archive misstates it. Not offering an impossible push avoids the refusal in the common case. |
 | Local merge | Forge checks the merge is possible; the user performs it | Forge merges into `main` | Changing `main` is the user's call; Forge stops at proving it would succeed. |
+| Reason in the `ci_none` question | The scout's `summary`, with a fixed text when it is empty | A fixed question; a separate status and pause for a finished pull request | A fixed question saying that no CI runs were found is false when checks exist but had not finished or had failed, and the user would close on wrong information. A second pause would offer the same two answers. |
 | Commit gate at `VERIFY_FINAL` | The router runs the computable checks before recording `verifier_pass_sha` | Trust the verifier's `PASS` | *Scripts over prompts*: a model's claim does not stand in for a check a script can make. |
 | Where merged specs reach the user | Named in the `publish_approval` question, computed by the router | The Commander relays each spoke's summary; a separate pause | The router already runs scripted checks and the user already answers this pause; a summary relay would have a model copy IDs, and a pause of its own would interrupt every workstream a merge touched. |
 | Empty-route ruling on a blocker raised in `REPAIR` | Re-run the interrupted repair item with the delta added to its notes | Jump to `resume_phase` | Jumping skips the interrupted item, which then stays in the queue unrun; re-running it keeps every queued repair. |
