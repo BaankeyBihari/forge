@@ -22,7 +22,7 @@ It looks for: behavior that misses or exceeds the specs, bugs the tests do not c
 | `REVIEW_APPROVED` | No finding that should block publishing |
 | `CHANGES_REQUESTED` | One or more findings; `escalation.findings` lists each as `{route_to, detail}`, and `escalation.details` summarises them in one paragraph |
 
-`route_to` is `forge-planner` when the specs or plan are wrong, `forge-qa` when a test is missing or wrong, and `forge-dev` for production code. `detail` names the path and lines and says what to change. Suggestions that should not block publishing go in the summary, not in findings.
+`route_to` is `forge-spec-writer` when the specs or plan are wrong, `forge-planner` when the shaping is wrong (its approach, or in a build without spec work its expected paths), `forge-qa` when a test is missing or wrong, and `forge-dev` for production code. `detail` names the path and lines and says what to change. Suggestions that should not block publishing go in the summary, not in findings.
 
 ### `external_pr` (`PR_REVIEW`)
 

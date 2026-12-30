@@ -21,7 +21,8 @@ Two tenets shape every spoke:
 | Leaf | Prefix | Owns |
 |---|---|---|
 | `protocol/` | `SPOKE-PROTO` | `forge_spoke.py` and the shared `forge-spoke` skill: reading the invocation, committing with trailers, finishing the envelope, scope facts |
-| `planner/` | `SPOKE-PLAN` | `forge-planner`: LID stages 1–4 or a `PLAN.md`; a proposal in idea and triage workstreams |
+| `planner/` | `SPOKE-PLAN` | `forge-planner`: shaping and the spec call; a proposal in idea and triage workstreams |
+| `spec-writer/` | `SPOKE-SPEC` | `forge-spec-writer`: LID stages 1–4 or a `PLAN.md`, and spec repairs |
 | `qa/` | `SPOKE-QA` | `forge-qa`: test skeletons, full tests, test repairs |
 | `dev/` | `SPOKE-DEV` | `forge-dev`: stubs, implementation, production repairs |
 | `verifier/` | `SPOKE-VER` | `forge-verifier` and `lid_check.py`: mechanical checks and the scope delta |
@@ -45,13 +46,13 @@ Two tenets shape every spoke:
 
 ### Boundaries
 
-The guard (guard design) confines every spoke's file writes and shell commands; agent profile tool lists narrow them further. Write boundaries come from the gates design's path classes: the planner writes plan paths, `forge-qa` test paths, `forge-dev` production paths, and nobody else writes the repository. In idea and triage workstreams nobody writes the repository; the planner writes `proposal.md` in the workstream's state directory instead. Every spoke may write its envelope file and the session scratchpad, and each spoke that has a memory partition (forge-memory design) may write that partition; the scout also writes the workstream's `scout/` directory and the council its `council/` directory.
+The guard (guard design) confines every spoke's file writes and shell commands; agent profile tool lists narrow them further. Write boundaries come from the gates design's path classes: `forge-spec-writer` writes plan paths, `forge-qa` test paths, `forge-dev` production paths, and nobody else writes the repository. In idea and triage workstreams nobody writes the repository. The planner writes no repository path in any workstream: it writes `shape.md` in the workstream's state directory in a build workstream, and `proposal.md` there in an idea or triage workstream. Every spoke may write its envelope file and the session scratchpad, and each spoke that has a memory partition (forge-memory design) may write that partition; the scout also writes the workstream's `scout/` directory and the council its `council/` directory.
 
 ### Human-authored code
 
 Before changing an existing file, `forge-qa` and `forge-dev` run `verify_gate.py human-lines --agent <self>` on it. When the change needs protected human-authored lines, the spoke does not make it: it commits any valid progress, runs `human-lines` again at that `HEAD`, and returns `HUMAN_CODE_CHANGE_REQUESTED` with the paths and line ranges as they stand at its own final `HEAD`, which is the `head_sha` the approval is recorded against. After the user approves, the same phase is dispatched again with the approval ID in `notes`, and `human-lines` no longer reports the approved lines. After the user rejects, the phase is dispatched again with the user's notes; when the work cannot be done without those lines, the spoke returns `ERROR` saying so, and the workstream stops for the user.
 
-The planner needs no such check: its commits are exempt from the human-code rule (gates design).
+The spec writer needs no such check: its commits are exempt from the human-code rule (gates design). The planner commits nothing.
 
 ### Test commands
 
@@ -67,7 +68,8 @@ Each spoke has a Claude Code agent profile, `claude/agents/forge-<role>.md`:
 
 | Agent | Model | Tools | Preloaded skills |
 |---|---|---|---|
-| `forge-planner` | `opus` | Read, Grep, Glob, Bash, Write, Edit | `forge-spoke`, `forge-memory`, `forge-planner`, `linked-intent-dev` |
+| `forge-planner` | `opus` | Read, Grep, Glob, Bash, Write, Edit | `forge-spoke`, `forge-memory`, `forge-planner` |
+| `forge-spec-writer` | `opus` | Read, Grep, Glob, Bash, Write, Edit | `forge-spoke`, `forge-memory`, `forge-spec-writer`, `linked-intent-dev` |
 | `forge-qa` | `sonnet` | Read, Grep, Glob, Bash, Write, Edit | `forge-spoke`, `forge-memory`, `forge-qa` |
 | `forge-dev` | `sonnet` | Read, Grep, Glob, Bash, Write, Edit | `forge-spoke`, `forge-memory`, `forge-dev` |
 | `forge-verifier` | `sonnet` | Read, Grep, Glob, Bash, Write | `forge-spoke`, `forge-memory`, `forge-verifier` |
@@ -87,7 +89,7 @@ The profile's body is short: "You are `forge-<role>`. Follow the `forge-spoke` s
 | Shared contract location | One `protocol` leaf owning `forge_spoke.py` and a `forge-spoke` skill preloaded into every spoke | Repeat the procedure in each spoke skill; a `PROTOCOL.md` reference file | One copy of the procedure cannot drift between roles. A skill is preloaded by the agent profile; a reference file has to be found and read on every dispatch. |
 | Spoke tree shape | A sub-HLD over one leaf per role plus council | One LLD for all spokes; leaves grouped by kind (builders, auditors, outbound) | Each role has its own statuses, boundary, and failure cases; a grouped leaf mixes them. The shared contract is real intent, so the parent carries it. |
 | Read-only spokes get the Write tool | Yes, confined by the guard | No Write tool for verifier, reviewer, scout, publisher, reporter | They must write their envelope file and memory entry; the guard already limits writes to exactly those places. |
-| Models | `opus` for planning, review, and council personas; `sonnet` for building, verifying, and the council orchestrator; `haiku` for scout, publisher, reporter | One model for all; per-workstream model config | Matches the reasoning each role needs to its cost; aliases track current models (HLD). A config knob is added when a user needs one. |
+| Models | `opus` for shaping, spec writing, review, and council personas; `sonnet` for building, verifying, and the council orchestrator; `haiku` for scout, publisher, reporter | One model for all; per-workstream model config | Matches the reasoning each role needs to its cost; aliases track current models (HLD). A config knob is added when a user needs one. |
 | Test command | `config.test_command`, else discovered and remembered | Always discovered; always configured | Most repositories reveal their test command; a fixed value overrides discovery when it guesses wrong. |
 
 ## Open Questions & Future Decisions

@@ -41,9 +41,9 @@ The matrix file holds the question; two to four options labelled `A`, `B`, … �
 | `route_to`, `delta` | Copies of the recommended option's `route_to` and `delta`, applied when the router auto-resolves |
 | `requires_user` | `true` when any option changes specs or a public interface, when the personas disagree on the recommendation, or for `CONCERNS`; otherwise `false` |
 
-`route_to` lists the agents whose work fixes the blocker (`forge-planner`, `forge-qa`, `forge-dev`), in arrow order; it is empty when nothing needs changing — a flaky CI failure, or a check that should simply run again. `delta` says, for those agents, exactly what to change.
+`route_to` lists the agents whose work fixes the blocker (`forge-planner` for the shaping, `forge-spec-writer` for specs or the plan, `forge-qa`, `forge-dev`), in arrow order; it is empty when nothing needs changing — a flaky CI failure, or a check that should simply run again. `delta` says, for those agents, exactly what to change.
 
-When the user approves an option, the router applies that option's `route_to` and `delta`; for `CONCERNS` it carries the chosen option's `delta` into the re-dispatched planning phase's `notes` (router design). For `TEST_CHANGE_REQUESTED` and `CONTRACT_MISMATCH`, `route_to` names whichever side is wrong: `forge-qa` for the test, `forge-dev` for the code, `forge-planner` for the spec.
+When the user approves an option, the router applies that option's `route_to` and `delta`; for `CONCERNS` it carries the chosen option's `delta` into the `notes` of the re-dispatched phase that raised it (router design). For `TEST_CHANGE_REQUESTED` and `CONTRACT_MISMATCH`, `route_to` names whichever side is wrong: `forge-qa` for the test, `forge-dev` for the code, `forge-spec-writer` for the spec.
 
 ## Personas
 
