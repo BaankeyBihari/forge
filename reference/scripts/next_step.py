@@ -226,7 +226,7 @@ def leading_refs(ctx, agent, phase):
     return head
 
 
-# @spec ROUTE-BUILD-003, ROUTE-MODE-008
+# @spec ROUTE-BUILD-003, ROUTE-MODE-008, ROUTE-SHAPE-001
 def agent_and_mode(ctx, phase, opts):
     if phase in PLAN_STAGES:
         if opts.get("agent_mode"):
@@ -580,6 +580,7 @@ def record_scope(ctx, env):
 # @spec ROUTE-BUILD-017, ROUTE-BUILD-018, ROUTE-BUILD-019, ROUTE-BUILD-020, ROUTE-BUILD-021, ROUTE-BUILD-023
 # @spec ROUTE-BUILD-024, ROUTE-BUILD-026, ROUTE-BUILD-027, ROUTE-BUILD-029, ROUTE-BUILD-030, ROUTE-BUILD-031
 # @spec ROUTE-BUILD-032, ROUTE-PR-002, ROUTE-PR-003, ROUTE-BLK-005, ROUTE-BLK-006, ROUTE-BLK-016, ROUTE-HC-001
+# @spec ROUTE-BLK-028, ROUTE-SHAPE-016
 # @spec ROUTE-BLK-018, ROUTE-BLK-024, ROUTE-BUILD-034, ROUTE-BUILD-035, ROUTE-ENV-013, ROUTE-IDEA-002
 # @spec ROUTE-IDEA-004, ROUTE-IDEA-010
 def apply_result(ctx, env):
@@ -814,7 +815,7 @@ def report_done(ctx):
 
 # @spec ROUTE-PAUSE-002, ROUTE-BUILD-006, ROUTE-BUILD-022, ROUTE-BUILD-025, ROUTE-BLK-007, ROUTE-BLK-008
 # @spec ROUTE-HC-002, ROUTE-HC-003, ROUTE-DRIFT-006, ROUTE-LIMIT-005, ROUTE-DISP-008, ROUTE-BUILD-005
-# @spec ROUTE-BUILD-036, ROUTE-BUILD-037, ROUTE-BLK-022
+# @spec ROUTE-BUILD-036, ROUTE-BUILD-037, ROUTE-BLK-022, ROUTE-SHAPE-011
 def apply_user(ctx, event):
     awaiting = ctx.lc.get("awaiting")
     if not awaiting or event.get("awaiting") != awaiting["kind"]:
@@ -1018,7 +1019,7 @@ def lacks_pause(ctx, mode):
 
 
 # @spec ROUTE-MODE-001, ROUTE-MODE-002, ROUTE-MODE-003, ROUTE-MODE-004, ROUTE-MODE-005, ROUTE-MODE-006
-# @spec ROUTE-MODE-009
+# @spec ROUTE-MODE-009, ROUTE-SHAPE-013
 def apply_mode(ctx, mode):
     if mode not in MODES or ctx.lc.get("current_phase") == "DONE":
         return stop("EVENT_INVALID", f"mode {mode!r} is not one of {', '.join(MODES)}"
