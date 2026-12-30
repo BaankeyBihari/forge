@@ -6,7 +6,7 @@ A single coding-agent session that plans, tests, implements, reviews, and publis
 
 ## How it works
 
-- **Hub and spokes.** The `/forge` skill (the Commander) runs in your main Claude Code session and is the only part that talks to you. It dispatches **spokes**: subagents with one role and a fixed write boundary (planner, qa, dev, verifier, reviewer, scout, publisher, reporter). A **council** of persona subagents weighs in when a spoke is blocked, and you approve its ruling.
+- **Hub and spokes.** The `/forge` skill (the Commander) runs in your main Claude Code session and is the only part that talks to you. It dispatches **spokes**: subagents with one role and a fixed write boundary (planner, spec writer, qa, dev, verifier, reviewer, scout, publisher, reporter). A **council** of persona subagents weighs in when a spoke is blocked, and you approve its ruling.
 - **Scripts own deterministic work.** Routing, commit and publish gates, path guards, workstream state, and memory are standard-library Python scripts in `reference/scripts/`, so every transition is decided the same way each time.
 - **Human code is protected.** A line whose last change came from a commit without a `Forge-Agent` trailer is human-authored; agents change it only with your recorded approval.
 - **You merge.** Forge pushes only work the verifier and reviewer both passed, and never merges into your main branch itself.

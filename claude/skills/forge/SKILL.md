@@ -165,12 +165,13 @@ python3 $S/forge_hub.py answer --state <state_path> --decision <decision> [--opt
 
 Write the user's notes to a file in the session scratchpad with your file-write tool and pass it as `--notes-file`. Route with the returned `event_path`. `NOT_PAUSED` means nothing is waiting: route with no event.
 
-<!-- @spec CMD-PAUSE-005, CMD-PAUSE-006, CMD-PAUSE-007, CMD-PAUSE-008, CMD-PAUSE-009, CMD-PAUSE-010, CMD-PAUSE-011, CMD-PAUSE-012, CMD-PAUSE-013, CMD-PAUSE-014, CMD-PAUSE-015, CMD-PAUSE-016, CMD-STASH-001, CMD-STASH-002, CMD-STASH-003 -->
+<!-- @spec CMD-PAUSE-005, CMD-PAUSE-006, CMD-PAUSE-007, CMD-PAUSE-008, CMD-PAUSE-009, CMD-PAUSE-010, CMD-PAUSE-011, CMD-PAUSE-012, CMD-PAUSE-013, CMD-PAUSE-014, CMD-PAUSE-015, CMD-PAUSE-016, CMD-PAUSE-017, CMD-PAUSE-018, CMD-STASH-001, CMD-STASH-002, CMD-STASH-003 -->
 | Pause | How to ask |
 |---|---|
 | `publish_approval` | Three choices: approve and push (`approve`, `--option push`), approve and merge (`approve`, `--option merge`), hold (`hold`). When the payload has `no_origin`, only approve and merge, and hold |
 | `council_signoff` | Show the decision matrix from the ruling's `matrix_ref` file. Approve sends `approve` with `--option <chosen option's label>`. Reject asks for notes. In an idea or triage workstream, offer `leave_open` as a third choice: ask for optional notes and, when the user gives any, pass them unchanged as `--notes-file`. When the options do not fit `AskUserQuestion`, show the matrix as text and ask in prose |
 | `plan_approval`, `report_approval` | `revise` (and `replan` for `report_approval`) asks for notes first |
+| `plan_approval` at shaping (payload `shape` is `true`) | Show `shape.md` from `context_refs` with the payload's `spec_needed` and `spec_reason`. Three choices: approve the call (`approve`, `--option spec` when `spec_needed` is `true`, `--option skip` when `false`), approve with the call reversed (`approve`, the other `--option`), and `revise`. When `skip_refused` is not `null`, show that reason and offer only approve spec work (`approve`, `--option spec`) and `revise` |
 | `report_approval` | Show the drafted text from the `report` of the envelope in `context_refs` whole: `title` and `body` for an issue, the target `issue` and `body` for a comment, the pull request or review fields otherwise. In an idea or triage workstream offer `approve` (send the draft), `revise` (the reporter rewords it), and `replan` (the planner reworks the proposal, then a new draft follows) |
 | `promotion` | Show the pause's `question`, which names `lifecycle.report_url`, as the issue filed or comment posted. Offer `promote` (close the study and start a build workstream for the issue with the proposal as its task) and `close` |
 | `human_code_approval` | Show the paths and line ranges. `reject` asks for notes first |

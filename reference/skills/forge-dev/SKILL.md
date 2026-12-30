@@ -36,6 +36,9 @@ Write production code for everything in scope, commit, run the tests in scope, a
 - Tests in scope still fail and you find no test at fault: return `IMPLEMENTATION_COMPLETE` anyway, naming the failing tests and what you tried in the summary.
 - Name in the summary every failing test outside scope.
 
+<!-- @spec SPOKE-DEV-MODE-004, SPOKE-DEV-ESC-004 -->
+**Without spec work** (`lifecycle.spec_work` is `false`) there are no specs, no plan, and no new tests. Work from `task.md` and `shape.md` in `context_refs`, whatever spec call `shape.md` records, change the production paths of `assigned_scope`, and run the whole test suite in place of the tests in scope, so the change leaves the existing tests passing. When an existing test cannot pass with the change `shape.md` describes made correctly, commit valid progress and return `TEST_CHANGE_REQUESTED` with `escalation.details` naming the test, what it asserts, and the change needed.
+
 <!-- @spec SPOKE-DEV-MODE-003 -->
 ## 6. Mode `repair`
 
@@ -48,7 +51,7 @@ In mode `stub` or `full`, commit valid progress first, then:
 
 | When | Return | `escalation.details` names |
 |---|---|---|
-| A test asserts something the specs do not require, or contradicts them | `TEST_CHANGE_REQUESTED` | The test, what it asserts, and the change needed |
+| With spec work: a test asserts something the specs do not require, or contradicts them | `TEST_CHANGE_REQUESTED` | The test, what it asserts, and the change needed |
 | The tests and the specs, or two tests, demand incompatible interfaces | `CONTRACT_MISMATCH` | Both sides |
 
 In any mode, request approval with `HUMAN_CODE_CHANGE_REQUESTED` before changing a protected human-authored line, as the `forge-spoke` skill describes.

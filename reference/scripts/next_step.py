@@ -24,14 +24,15 @@ import lid_check  # noqa: E402
 import resolve_state  # noqa: E402
 import verify_gate  # noqa: E402
 
-BUILDERS = ["forge-planner", "forge-qa", "forge-dev"]
+BUILDERS = ["forge-spec-writer", "forge-qa", "forge-dev"]  # the agents that commit
+ROUTABLE = ["forge-planner", *BUILDERS]  # repair targets, in arrow order
 MODES = resolve_state.MODES
 STAGE_PAUSE_MODES = {"collab-plan", "collab"}  # plan approval after every stage; strict planner
 TWO_PASS_MODES = {"collab-code", "collab"}  # skeleton/stub pass, with edit windows after both
 POST_QA_WINDOW_MODES = {"collab-qa", "collab-code", "collab"}
 DEV_FULL_WINDOW_MODES = {"collab-dev"}
 NON_COMMITTING = {"forge-verifier", "forge-reviewer", "forge-scout", "forge-council", "forge-reporter",
-                  "forge-publisher"}
+                  "forge-publisher", "forge-planner"}
 VERIFIER_PHASES = {"POST_PLAN", "PRE_QA", "PRE_DEV", "POST_QA", "VERIFY_FINAL", "RECONCILE"}
 DIRTY_OK = {"forge-scout", "forge-reporter"}
 PLAN_STAGES = [f"PLAN_S{n}" for n in range(1, 5)]
@@ -40,6 +41,7 @@ MUTATING = set(PLAN_STAGES) | {"PLAN", "QA_SKEL", "DEV_STUB", "QA_FULL", "DEV_FU
 ALLOWED = {
     "RECON": {"OK"},
     "PROPOSE": {"PROPOSAL_READY", "CONCERNS"},
+    "SHAPE": {"SHAPE_READY", "CONCERNS"},
     "PLAN": {"READY_FOR_QA", "CONCERNS"},
     "POST_PLAN": {"PASS", "AUDIT_FAILED"},
     "PRE_QA": {"PARTIAL_REMAINING", "NOTHING_REMAINING"},
@@ -74,7 +76,7 @@ def accepted_statuses(phase, agent, mode):
     if phase == "PLAN_S4" or mode == "auto":
         excluded.add("STAGE_COMPLETE")
     excluded |= {"draft": {"REPORT_SENT"}, "send": {"REPORT_DRAFTED"}}.get(mode, set())
-    if agent == "forge-planner":
+    if agent in ("forge-planner", "forge-spec-writer"):
         excluded.add("HUMAN_CODE_CHANGE_REQUESTED")
     if phase == "REPAIR" and agent != "forge-qa":
         excluded.add("CONTRACT_MISMATCH")
@@ -98,7 +100,7 @@ PAUSES = {
     "report_approval": (["approve", "revise", "skip"], "Send this report, revise it, or skip it?"),
     "ci_none": (["approve", "wait"], "No CI runs found. Close the workstream, or wait and watch again?"),
     "council_signoff": (["approve", "reject"], "Approve one of the council's options, or reject with notes?"),
-    "findings_signoff": (["approve"], "Review findings route to the planner. Approve the repairs?"),
+    "findings_signoff": (["approve"], "Review findings route to the planner or spec writer. Approve the repairs?"),
     "human_code_approval": (["approve", "reject"], "An agent asks to change human-authored lines. Approve?"),
     "dirty_tree": (["checkpoint", "stash"], "The working tree has uncommitted changes. Checkpoint or stash them."),
     "attempt_limit": (["retry", "stop"], "This step has repeated three times. Retry or stop?"),
@@ -187,20 +189,54 @@ class Ctx:
 # ------------------------------------------------------------------- dispatch
 
 
-def first_planning_phase(ctx):
-    return "PLAN_S1" if ctx.lid else "PLAN"
+# @spec ROUTE-SHAPE-004, ROUTE-SHAPE-010, ROUTE-BLK-029
+def scope_problem(scope, patterns):
+    """None when dev alone can build scope, else one line saying why not. Reads the pattern text only."""
+    if not scope:
+        return "the scope is empty"
+    bad = [p for p in scope if verify_gate.classify_path(p, patterns) != "production"]
+    return "test or plan paths are in the scope: " + ", ".join(bad) if bad else None
+
+
+# @spec ROUTE-SHAPE-012, ROUTE-SHAPE-014, ROUTE-SHAPE-015
+def apply_spec_call(ctx, spec_work, **opts):
+    ctx.lc["spec_work"] = spec_work
+    if spec_work:
+        return goto("PLAN_S1" if ctx.lid else "PLAN", **opts)
+    approve_plan(ctx)
+    ctx.lc["two_pass"] = False
+    return goto("DEV_FULL", **opts)
+
+
+# @spec ROUTE-DISP-009, ROUTE-SHAPE-017, ROUTE-SHAPE-018, ROUTE-SHAPE-019, ROUTE-SHAPE-020
+def leading_refs(ctx, agent, phase):
+    """The context_refs every such dispatch starts with, in order."""
+    task, shape = ctx.sd / "task.md", ctx.sd / "shape.md"
+    no_spec = ctx.lc.get("spec_work") is False
+    dev = agent == "forge-dev" and no_spec
+    head = []
+    if (agent in ("forge-planner", "forge-spec-writer") or phase == "REVIEW_INTERNAL" or dev
+            or (phase == "RECON" and ctx.study)) and task.is_file():
+        head.append(str(task))
+    if agent == "forge-spec-writer" and "RECON" in ctx.lc.get("attempts", {}):
+        head.append(str(ctx.sd / "scout"))
+    if agent == "forge-spec-writer" or dev or (agent == "forge-planner" and ctx.lc.get("shaped")) \
+            or (no_spec and phase in ("REVIEW_INTERNAL", "RECONCILE")):
+        head.append(str(shape))
+    return head
 
 
 # @spec ROUTE-BUILD-003, ROUTE-MODE-008
 def agent_and_mode(ctx, phase, opts):
     if phase in PLAN_STAGES:
         if opts.get("agent_mode"):
-            return "forge-planner", opts["agent_mode"]
-        return "forge-planner", "strict" if ctx.mode in STAGE_PAUSE_MODES else "auto"
+            return "forge-spec-writer", opts["agent_mode"]
+        return "forge-spec-writer", "strict" if ctx.mode in STAGE_PAUSE_MODES else "auto"
     if phase == "RECON" and ctx.study:
         return "forge-scout", ctx.state["identity"]["flow"].upper()
     fixed = {
-        "PROPOSE": ("forge-planner", "propose"), "RECON": ("forge-scout", "PRE_PLAN"), "PLAN": ("forge-planner", "naive"),
+        "PROPOSE": ("forge-planner", "propose"), "RECON": ("forge-scout", "PRE_PLAN"),
+        "SHAPE": ("forge-planner", "shape"), "PLAN": ("forge-spec-writer", "naive"),
         "QA_SKEL": ("forge-qa", "skeleton"), "DEV_STUB": ("forge-dev", "stub"),
         "QA_FULL": ("forge-qa", "full"), "DEV_FULL": ("forge-dev", "full"),
         "REVIEW_INTERNAL": ("forge-reviewer", "internal"), "PR_FETCH": ("forge-scout", "PR_FETCH"),
@@ -285,14 +321,12 @@ def dispatch(ctx, phase, opts):
         refs = [ctx.lc.get("report_input")]
         if ctx.study and mode == "draft":
             refs.append(str(ctx.proposal))
-    task = ctx.sd / "task.md"
-    if (agent == "forge-planner" or phase == "REVIEW_INTERNAL" or (phase == "RECON" and ctx.study)) \
-            and task.is_file():
-        refs = [str(task)] + [x for x in refs if x != str(task)]
+    first = leading_refs(ctx, agent, phase)
+    refs = first + [x for x in refs if x not in first]
     invoke = {"dispatch_id": uuid.uuid4().hex, "agent": agent, "mode": mode, "state_path": str(ctx.sp),
               "base_sha": head, "assigned_scope": scope, "context_refs": refs, "notes": notes}
     stage = stage_for(ctx, phase)
-    if agent in BUILDERS and mode != "propose":
+    if agent in BUILDERS:
         invoke["stage"] = stage
     if phase == "COUNCIL":
         blocker = ctx.state["blockers"][-1]
@@ -339,13 +373,13 @@ def raise_blocker(ctx, kind, agent, phase, details, findings=None, force=False):
         ctx.lc["repair_queue"] = [
             {"agent": a, "notes": "\n".join(str(f.get("detail", "")) for f in by_agent[a]),
              "context_refs": [], "findings": by_agent[a], "blocker_id": blocker["id"]}
-            for a in BUILDERS if a in by_agent
+            for a in ROUTABLE if a in by_agent
         ]
-        planner = by_agent.get("forge-planner")
-        if planner:
+        intent = by_agent.get("forge-planner", []) + by_agent.get("forge-spec-writer", [])
+        if intent:
             return pause("findings_signoff", "REPAIR", {},
-                         question=PAUSES["findings_signoff"][1] + " Planner findings: "
-                         + json.dumps([f.get("detail") for f in planner]))
+                         question=PAUSES["findings_signoff"][1] + " Findings: "
+                         + json.dumps([f.get("detail") for f in intent]))
         return goto("REPAIR", new_repair_item=True)
     if not ctx.dry_run:
         (ctx.sd / "council").mkdir(exist_ok=True)
@@ -410,17 +444,59 @@ def validate_envelope(ctx, env):
     if not ctx.git("cat-file", "-e", f"{head_sha}^{{commit}}", check=False).returncode == 0 \
             or not ctx.is_ancestor(head_sha, ctx.head()):
         return f"head_sha {head_sha} is not HEAD or an ancestor of it"
-    if (d["agent"] in NON_COMMITTING or d.get("mode") == "propose") and head_sha != d["base_sha"]:
+    if d["agent"] in NON_COMMITTING and head_sha != d["base_sha"]:
         return f"{d['agent']} does not commit, but head_sha differs from the dispatch's base_sha"
     if d["agent"] == "forge-council" and env.get("status") == "COUNCIL_RULING":
         ruling = env.get("ruling") or {}
         routes = [ruling.get("route_to") or []] + [o.get("route_to") or [] for o in ruling.get("options") or []]
-        if any(a not in BUILDERS for route in routes for a in route):
-            return f"ruling routes to an agent outside {BUILDERS}"
+        if any(a not in ROUTABLE for route in routes for a in route):
+            return f"ruling routes to an agent outside {ROUTABLE}"
         if ctx.state["blockers"] and ctx.state["blockers"][-1]["phase"] == "PROPOSE" \
                 and any(route not in ([], ["forge-planner"]) for route in routes):
             return "a ruling on a PROPOSE blocker may route only to forge-planner or to nobody"
-    return study_envelope_problem(ctx, env)
+    return shape_envelope_problem(ctx, env) or study_envelope_problem(ctx, env)
+
+
+# @spec ROUTE-SHAPE-002, ROUTE-SHAPE-003, ROUTE-SHAPE-004, ROUTE-SHAPE-005, ROUTE-BLK-029
+def shape_envelope_problem(ctx, env):
+    status = env.get("status")
+    scope = env.get("scope") if isinstance(env.get("scope"), dict) else {}
+    patterns = ctx.config("test_patterns")
+    assigned = scope.get("assigned")
+    listed = isinstance(assigned, list) and all(isinstance(p, str) for p in assigned)
+    if status == "SHAPE_READY":
+        try:
+            shaped = (ctx.sd / "shape.md").read_text().strip()
+        except (OSError, ValueError):
+            shaped = ""
+        if not shaped:
+            return "shape.md is missing or empty"
+        problem = spec_call_problem(env, patterns)
+        if problem:
+            return problem
+        if env.get("files_touched"):
+            return "a SHAPE dispatch must not touch files"
+    if status == "REPAIR_COMMITTED" and ctx.lc["dispatched"]["agent"] == "forge-planner" and "assigned" in scope:
+        if ctx.lc.get("spec_work") is not False:
+            return "a planner repair may set scope.assigned only in a build without spec work"
+        if not listed:
+            return "scope.assigned must be a list of strings"
+        return scope_problem(assigned, patterns)
+    return None
+
+
+def spec_call_problem(env, patterns):
+    """What is wrong with a SHAPE_READY envelope's spec call and scope, or None; forge_spoke.py imports this."""
+    needed, reason = env.get("spec_needed"), env.get("spec_reason")
+    scope = env.get("scope")
+    assigned = scope.get("assigned") if isinstance(scope, dict) else None
+    if not isinstance(needed, bool):
+        return "spec_needed must be a boolean"
+    if not (isinstance(reason, str) and reason.strip() and reason.splitlines() == [reason]):
+        return "spec_reason must be a non-empty one-line string"
+    if not (isinstance(assigned, list) and all(isinstance(p, str) for p in assigned)):
+        return "scope.assigned must be a list of strings"
+    return None if needed else scope_problem(assigned, patterns)
 
 
 # @spec ROUTE-IDEA-019, ROUTE-IDEA-020, ROUTE-IDEA-021, ROUTE-IDEA-022, ROUTE-IDEA-023
@@ -542,8 +618,9 @@ def apply_result(ctx, env):
                      question=f"{agent} asks to change human-authored lines: "
                      f"{json.dumps(payload['ranges'] or payload['paths'])}. {escalation.get('details', '')}")
     if phase == "RECON":
-        nxt = "PROPOSE" if ctx.study else first_planning_phase(ctx)
-        return goto(nxt, context_refs=[str(ctx.sd / "scout")])
+        return goto("PROPOSE" if ctx.study else "SHAPE", context_refs=[str(ctx.sd / "scout")])
+    if status == "SHAPE_READY":
+        return shaped(ctx, env)
     if status == "PROPOSAL_READY":
         return goto("REPORT", mode="draft")
     if phase == "PR_FETCH":
@@ -642,11 +719,12 @@ def apply_result(ctx, env):
         return auto_apply(ctx, blocker)
     if status == "REPAIR_COMMITTED":
         sm = ctx.state["scope_manifest"]
-        if agent == "forge-planner" and "assigned" in (env.get("scope") or {}):
+        if agent in ("forge-planner", "forge-spec-writer") and "assigned" in (env.get("scope") or {}):
             sm["assigned"] = env["scope"]["assigned"]
             sm["completed"] = [p for p in sm["completed"] if p in sm["assigned"]]
             sm["remaining"] = [p for p in sm["assigned"] if p not in sm["completed"]]
-            ctx.lc["resume_phase"] = "POST_PLAN"
+            if agent == "forge-spec-writer":
+                ctx.lc["resume_phase"] = "POST_PLAN"
         item = ctx.lc["repair_queue"].pop(0)
         if not any(i.get("blocker_id") == item.get("blocker_id") for i in ctx.lc["repair_queue"]):
             remove_blocker(ctx, item.get("blocker_id"))
@@ -656,6 +734,25 @@ def apply_result(ctx, env):
     if status == "PR_REVIEW_READY":
         return goto("REPORT", mode="draft")
     raise ValueError(f"no transition for {status} in {phase}")
+
+
+# @spec ROUTE-SHAPE-006, ROUTE-SHAPE-007, ROUTE-SHAPE-008, ROUTE-SHAPE-021
+def shaped(ctx, env):
+    needed, reason = env["spec_needed"], env["spec_reason"]
+    assigned = env["scope"]["assigned"]
+    ctx.state["scope_manifest"]["assigned"] = assigned
+    ctx.lc["shaped"] = True  # later planner dispatches read shape.md
+    if ctx.mode == "delivery":
+        return apply_spec_call(ctx, needed)
+    refused = scope_problem(assigned, ctx.config("test_patterns"))
+    work = "LID stages 1-4" if ctx.lid else "a PLAN.md"
+    question = (f"The planner says this change {'needs' if needed else 'does not need'} spec work: {reason} "
+                f"Spec work here means {work}. Approve the shaping, or revise it with notes?")
+    if refused:
+        question += f"\nSpec work cannot be skipped: {refused}."
+    return pause("plan_approval", "SHAPE",
+                 {"shape": True, "spec_needed": needed, "spec_reason": reason, "skip_refused": refused},
+                 question=question, context_refs=[str(ctx.sd / "shape.md")])
 
 
 def auto_rules(ctx, blocker):
@@ -731,6 +828,17 @@ def apply_user(ctx, event):
     if kind == "publish_approval" and option == "push" and payload.get("no_origin"):  # @spec ROUTE-BUILD-044
         return stop("EVENT_INVALID", "push needs an origin remote", write=False)
     phase = ctx.lc["current_phase"]
+    if kind == "plan_approval" and payload.get("shape") and decision == "approve":
+        # @spec ROUTE-SHAPE-009, ROUTE-SHAPE-010
+        if option not in (None, "spec", "skip"):
+            return stop("EVENT_INVALID", f"{option} is not spec or skip", write=False)
+        problem = option == "skip" and scope_problem(ctx.state["scope_manifest"].get("assigned"),
+                                                     ctx.config("test_patterns"))
+        if problem:
+            return stop("EVENT_INVALID", f"spec work cannot be skipped: {problem}", write=False)
+        ctx.lc["awaiting"] = None
+        return apply_spec_call(ctx, payload["spec_needed"] if option is None else option == "spec",
+                               user_caused=True)
     if kind == "council_signoff" and decision == "approve":
         blocker = next(b for b in ctx.state["blockers"] if b["id"] == payload["blocker_id"])
         ruling = blocker.get("ruling") or {}
@@ -882,7 +990,7 @@ def apply_event(ctx, event):
             return goto("PR_FETCH")
         if ctx.study:  # @spec ROUTE-IDEA-001
             return goto("RECON")
-        return goto("RECON" if ctx.state["identity"].get("issue") else first_planning_phase(ctx))
+        return goto("RECON" if ctx.state["identity"].get("issue") else "SHAPE")
     if etype == "result":
         return apply_result(ctx, event.get("envelope") or {})
     if etype == "user":
@@ -898,7 +1006,8 @@ def lacks_pause(ctx, mode):
     kind, payload, phase = aw.get("kind"), aw.get("payload") or {}, ctx.lc.get("current_phase")
     if kind == "plan_approval":
         stage = str(payload.get("next", "")).startswith("PLAN_S")
-        if (stage and mode not in STAGE_PAUSE_MODES) or (payload.get("set_plan_base") and mode == "delivery"):
+        final = payload.get("set_plan_base") or payload.get("shape")  # @spec ROUTE-MODE-011
+        if (stage and mode not in STAGE_PAUSE_MODES) or (final and mode == "delivery"):
             return "approve"
     if kind == "edit_window":
         keeps = {"QA_SKEL": TWO_PASS_MODES, "DEV_STUB": TWO_PASS_MODES, "POST_QA": POST_QA_WINDOW_MODES,

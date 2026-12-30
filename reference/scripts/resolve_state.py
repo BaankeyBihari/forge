@@ -30,7 +30,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 SCHEMA_VERSION = 1
-PARTITIONS = ["hub", "shared", "planner", "qa", "dev", "verifier", "reviewer", "scout"]
+PARTITIONS = ["hub", "shared", "planner", "spec-writer", "qa", "dev", "verifier", "reviewer", "scout"]
 TYPES = ["feat", "fix", "chore", "docs", "refactor"]
 MODES = ["delivery", "collab-plan", "collab-qa", "collab-dev", "collab-code", "collab"]
 CONFIG_DEFAULTS = {"mode": "collab", "retention": "archive"}

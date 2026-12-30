@@ -17,7 +17,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-OWN = {"forge-planner": "planner", "forge-qa": "qa", "forge-dev": "dev", "forge-verifier": "verifier",
+OWN = {"forge-planner": "planner", "forge-spec-writer": "spec-writer",
+       "forge-qa": "qa", "forge-dev": "dev", "forge-verifier": "verifier",
        "forge-reviewer": "reviewer", "forge-scout": "scout"}
 PARTITIONS = {"hub": ["hub", "shared"], **{a: [p, "shared"] for a, p in OWN.items()},
               "forge-publisher": ["shared"], "forge-reporter": ["shared"], "forge-council": ["shared"]}

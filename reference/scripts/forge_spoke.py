@@ -27,6 +27,7 @@ import verify_gate  # noqa: E402
 from verify_gate import BOUNDARY, classify_path, matches  # noqa: E402
 
 BUILDERS = next_step.BUILDERS
+ROUTABLE = next_step.ROUTABLE
 AUTO_STAGES = ["LID-S1", "LID-S2", "LID-S3", "LID-S4"]
 ESCALATING = {"ERROR", "CONCERNS", "TEST_CHANGE_REQUESTED", "CONTRACT_MISMATCH", "AUDIT_FAILED", "TESTS_FAILED",
               "CI_FAILED", "CHANGES_REQUESTED", "HUMAN_CODE_CHANGE_REQUESTED", "PUBLISH_REFUSED", "MERGE_BLOCKED"}
@@ -86,7 +87,7 @@ def line_pairs(v):
 
 
 def route_list(v):
-    return isinstance(v, list) and all(a in BUILDERS for a in v)
+    return isinstance(v, list) and all(a in ROUTABLE for a in v)
 
 
 def review_ok(r):
@@ -123,7 +124,7 @@ def ruling_problems(ruling, council):
             isinstance(o, dict) and isinstance(o.get("label"), str) and isinstance(o.get("summary"), str)
             and isinstance(o.get("delta"), str) and route_list(o.get("route_to")) for o in options)):
         problems.append("ruling.options must be a non-empty list of {label, summary, route_to, delta} with string "
-                        "label, summary, and delta, and route_to a list of forge-planner, forge-qa, forge-dev")
+                        "label, summary, and delta, and route_to a list of " + ", ".join(ROUTABLE))
         return problems
     labels = [o["label"] for o in options]
     if len(set(labels)) != len(labels):
@@ -216,9 +217,9 @@ def commit(state, repo, message, stage):
         return {"status": "NOT_A_BUILDER", "detail": f"{agent} does not commit"}
     # strict with notes: a revision, whose changes may belong to earlier stages
     labels_stages = invoke.get("mode") == "auto" or (invoke.get("mode") == "strict" and invoke.get("notes"))
-    if stage is not None and not (agent == "forge-planner" and labels_stages and stage in AUTO_STAGES):
+    if stage is not None and not (agent == "forge-spec-writer" and labels_stages and stage in AUTO_STAGES):
         return {"status": "STAGE_INVALID",
-                "detail": "--stage is for forge-planner in auto mode or a strict revision, and names one of "
+                "detail": "--stage is for forge-spec-writer in auto mode or a strict revision, and names one of "
                 + ", ".join(AUTO_STAGES)}
     if repo.run("diff", "--cached", "--quiet", check=False).returncode == 0:
         return {"status": "NOTHING_STAGED"}
@@ -283,14 +284,25 @@ def envelope_problems(env, state, repo, council):
     if status == "CHANGES_REQUESTED":
         findings = esc.get("findings")
         if not (isinstance(findings, list) and findings and all(
-                isinstance(f, dict) and f.get("route_to") in BUILDERS and text(f.get("detail")) for f in findings)):
+                isinstance(f, dict) and f.get("route_to") in ROUTABLE and text(f.get("detail")) for f in findings)):
             problems.append("escalation.findings must be a non-empty list of {route_to, detail} with route_to one "
-                            "of forge-planner, forge-qa, forge-dev and a non-empty string detail")
+                            "of " + ", ".join(ROUTABLE) + " and a non-empty string detail")
 
     scope = env.get("scope") if isinstance(env.get("scope"), dict) else {}
-    if (status == "READY_FOR_QA" or (status == "REPAIR_COMMITTED" and agent == "forge-planner"
-                                     and "assigned" in scope)) and not str_list(scope.get("assigned")):
+    repair_scope = status == "REPAIR_COMMITTED" and "assigned" in scope
+    if (status == "READY_FOR_QA" or (repair_scope and agent in ("forge-planner", "forge-spec-writer"))) \
+            and not str_list(scope.get("assigned")):
         problems.append("scope.assigned must be a list of strings")
+    patterns = (state.get("config") or {}).get("test_patterns")
+    if repair_scope and agent == "forge-planner":  # @spec SPOKE-PROTO-FIN-022
+        if lc.get("spec_work") is not False:
+            problems.append("scope.assigned is for a planner repair in a build without spec work only")
+        elif str_list(scope.get("assigned")) and next_step.scope_problem(scope["assigned"], patterns):
+            problems.append(next_step.scope_problem(scope["assigned"], patterns))
+    if status == "SHAPE_READY":  # @spec SPOKE-PROTO-FIN-021
+        problem = next_step.spec_call_problem(env, patterns)
+        if problem:
+            problems.append(problem)
     if status in ("PARTIAL_REMAINING", "NOTHING_REMAINING") or (status == "PASS" and phase == "RECONCILE"):
         assigned = (state.get("scope_manifest") or {}).get("assigned") or []
         done, left = scope.get("completed"), scope.get("remaining")
