@@ -8,6 +8,8 @@ scratchpad_dir, tool_name, tool_input, and `target` (write tools) or `command` (
 import fcntl
 import json
 import os
+import re
+import textwrap
 import threading
 import time
 from pathlib import Path
@@ -484,6 +486,294 @@ def test_reason_names_the_part(ctx):
     assert "git push origin x" in d["reason"]
 
 
+def assert_blocked(ctx, commands, agent="forge-dev"):
+    for command in commands:
+        assert blocked(bash(ctx, agent, command), "COMMAND_NOT_ALLOWED"), repr(command)
+
+
+def assert_allowed(ctx, commands, agent="forge-dev"):
+    for command in commands:
+        assert bash(ctx, agent, command)["allow"] is True, repr(command)
+
+
+# @spec GUARD-CMD-017
+def test_continued_lines_are_joined(ctx):
+    assert_blocked(ctx, [
+        "git \\\npush",
+        "git pu\\\nsh",
+        'git "pu\\\nsh"',
+        "git commit -m x \\\n--amend",
+        "a\\\n# b; git push",  # joined first, so the # is inside the word a#
+    ])
+
+
+# @spec GUARD-CMD-017
+def test_backslash_newline_is_kept_in_single_quotes_and_comments(ctx):
+    assert_allowed(ctx, ["git 'pu\\\nsh'"])
+    assert_blocked(ctx, [
+        "# c \\\ngit push",
+        "ls # c \\\ngit push",
+        "echo a\\\\\ngit push",  # the backslash is itself escaped
+    ])
+
+
+# @spec GUARD-CMD-018
+def test_comment_text_is_dropped(ctx):
+    assert_allowed(ctx, [
+        "# first; git push",
+        "ls #; git push",
+        "git status # && git push",
+        "ls\t# ; git push",
+        "ls;# ; git push",
+        "ls &# ; git push",
+        "ls |# ; git push\ncat",
+        "(# ; git push\nls)",
+        "(ls)# ; git push",
+        "echo $(ls # ; git push\n)",
+        "diff <(ls # ; git push\n) x",
+        "a=(1 # ; git push\n2)",
+        "ls # don't\n# won't",
+        "git commit -m x # --amend",
+    ])
+
+
+# @spec GUARD-CMD-018
+def test_command_after_a_comment_line_is_checked(ctx):
+    assert_blocked(ctx, [
+        "# c\ngit push",
+        "ls # c\ngit push",
+        "ls\n\n# c\n# d\n\ngit push",
+        "# don't\ngit push\n# won't",
+    ])
+
+
+# @spec GUARD-CMD-018
+def test_hash_that_does_not_start_a_word_is_kept(ctx):
+    assert_blocked(ctx, [
+        "echo a#b; git push",
+        "echo ''#; git push",
+        "echo $#; git push",
+        "echo '# x'; git push",
+        'echo "# x"; git push',
+        "echo \\#; git push",
+        "echo \\ #b; git push",
+        "echo \\(#b; git push",
+        "echo $(date)#b; git push",
+        "cat <(ls)#b; git push",
+        "a=(1)#b; git push",
+        "echo @(a)#b; git push",
+    ])
+
+
+# @spec GUARD-CMD-019
+def test_hash_inside_an_open_construct_is_kept(ctx):
+    assert_blocked(ctx, [
+        "echo ${x/ #/}; git push",
+        "echo ${x:-a #b}; git push",
+        "echo $(( 2 #1 )); git push",
+        "(( x = 1 #2 )); git push",
+        "((echo a) # ; git push\n)",
+        "echo $[ 1 #2 ]; git push",
+        "echo `ls #`; git push",
+        "echo ?( #b); git push",
+        "echo *( #b); git push",
+        "echo +( #b); git push",
+        "echo @( #b); git push",
+        "echo !( #b); git push",
+        'echo "$(ls # x)"; git push',
+        "echo ${x:-$(ls # ; git push\n)}",  # open at an outer depth
+    ])
+    # once the construct is closed, a # starts a comment again
+    assert_allowed(ctx, [
+        "echo ${x} # ; git push",
+        "echo $((1)) # ; git push",
+        "(( 1 )) # ; git push",
+        "echo `ls` # ; git push",
+        'echo "$(ls)" # ; git push',
+    ])
+
+
+# @spec GUARD-CMD-020
+def test_any_run_of_separator_characters_splits_the_command(ctx):
+    assert_blocked(ctx, [
+        "true &&\ngit push",
+        "(ls);git push",
+        "(ls)\ngit push",
+        "ls;;\n\ngit push",
+        "ls;\n# c\n\ngit push",
+        "ls &\ngit push",
+        "ls |& git push",
+        "ls&&(git push)",
+        "ls;\n(git push)",
+    ])
+
+
+# @spec GUARD-CMD-020
+def test_quoted_or_escaped_separators_stay_in_their_word(ctx):
+    assert_blocked(ctx, [
+        'git commit -m ";" --amend',
+        "git commit -m '&&' --amend",
+        "git commit -m '|' --amend",
+        'git commit -m "(" --amend',
+        "git commit -m \\; --amend",
+        'git commit -m "$(echo ";")" --amend',
+    ])
+    assert_blocked(ctx, ['git push ";" --force'], agent="forge-publisher")
+    assert_allowed(ctx, ["echo ';' git push", 'echo "&&" git push', "echo \\; git push"])
+
+
+# @spec GUARD-CMD-020
+def test_command_in_unquoted_substitution_is_checked(ctx):
+    assert_blocked(ctx, ["x=$(git push)", "echo $(git push)"])
+
+
+# @spec GUARD-CMD-021
+def test_quoted_newline_is_part_of_its_word(ctx):
+    assert_allowed(ctx, [
+        'echo "\n" git push',
+        "echo 'a\ngit push'",
+        "bash -c 'ls # ; git push'",
+    ])
+    assert_blocked(ctx, [
+        'git commit -m "\n" --amend',
+        "bash -c '# c\ngit push'",
+        "bash -c 'ls # c\ngit push'",
+    ])
+
+
+# @spec GUARD-CMD-022
+def test_heredoc_body_lines_are_checked(ctx):
+    assert_blocked(ctx, [
+        "bash <<EOF\ngit push\nEOF",
+        "cat <<EOF\ngit push\nEOF",
+        "cat <<'EOF'\n  git push\nEOF",
+    ])
+
+
+# @spec GUARD-CMD-024
+def test_quoted_substitution_heredoc_bodies_do_not_hide_a_push(ctx):
+    commit = 'git commit -m "$(cat <<\'EOF\'\nFix: don\'t drop\nEOF\n)"'
+    assert_blocked(ctx, [
+        commit + ' && git push && gh pr create --body "$(cat <<\'EOF\'\nIt isn\'t done\nEOF\n)"',
+        'git commit -m "$(cat <<\'EOF\'\nFix: a ` drop\nEOF\n)" && git push && '
+        'gh pr create --body "$(cat <<\'EOF\'\nOne ` left\nEOF\n)"',
+    ])
+    assert_allowed(ctx, [commit])
+
+
+# @spec GUARD-CMD-025
+def test_apostrophes_in_quoted_substitution_comments_do_not_hide_a_push(ctx):
+    assert_blocked(ctx, ['x="$(\n# don\'t\nls\n)"; git push; y="$(\n# isn\'t\nls\n)"'])
+
+
+def assert_raises(ctx, message, commands):
+    for command in commands:
+        with pytest.raises(ValueError, match=message):
+            bash(ctx, "forge-dev", command)
+
+
+# @spec GUARD-CMD-026
+@pytest.mark.parametrize("message, commands", [
+    ("has no delimiter line", [
+        'x="$(cat <<EOF\nbody\n)"',
+        'x="$(cat <<EOF\nbody EOF\n EOF\nEOFx"',
+        'x="$(cat <<EOF',
+    ]),
+    (r"\$\( closes before its here-document body starts", [
+        'x="$(cat <<EOF)"\nbody\nEOF',
+        'x="$( (cat <<EOF) )"\nEOF',
+    ]),
+    (r"starts with the delimiter and holds a \)", [
+        'x="$(cat <<EOF\nEOF)\nEOF\n)"',
+        'x="$(cat <<EOF\nEOF x)\nEOF\n)"',
+    ]),
+    ("is not a plain word", [  # empty and unquoted, or holds $, backquote, backslash, or newline
+        'x="$(cat <<\n)"',
+        'x="$(cat << ;)"',
+        'x="$(cat <<$X\n$X\n)"',
+        "x=\"$(cat <<'$X'\n$X\n)\"",
+        'x="$(cat <<a`b`\n)"',
+        "x=\"$(cat <<'a`b'\na`b\n)\"",
+        "x=\"$(cat <<'a\\b'\na\\b\n)\"",
+        'x="$(cat <<a\\\\b\na\\b\n)"',
+        "x=\"$(cat <<'a\nb'\na\nb\n)\"",
+    ]),
+    ("delimiter starts with #", [
+        'x="$(cat <<#x\n#x\n)"',
+        'x="$(cat << #EOF\n#EOF\n)"',
+    ]),
+])
+def test_unreadable_quoted_substitution_heredoc_raises(ctx, message, commands):
+    assert_raises(ctx, message, commands)
+
+
+# @spec GUARD-CMD-027
+def test_hash_or_heredoc_inside_backquotes_and_double_quotes_raises(ctx):
+    assert_raises(ctx, "cannot tell where a comment inside double quotes ends", [
+        'echo "`ls # x`"',  # double quotes outermost
+        'echo `echo "$(ls # x\n)"`',  # backquotes outermost
+    ])
+    assert_raises(ctx, "cannot tell where a here-document inside double quotes ends", [
+        'echo "`cat <<EOF\nbody\nEOF\n`"',
+        'echo `echo "$(cat <<EOF\nbody\nEOF\n)"`',
+    ])
+    # ${ }, arithmetic, or an extended pattern open inside the double quotes: no error
+    assert_blocked(ctx, [
+        'echo "`echo ${x:- #}`"; git push',
+        'echo "`echo $[ 1 #2 ]`"; git push',
+        'echo "`echo @( #)`"; git push',
+    ])
+
+
+# @spec GUARD-CMD-028
+@pytest.mark.parametrize("operator, body", [
+    # quotes and escaping backslashes are removed from the delimiter
+    ("<<EOF", "don't\nEOF"),
+    ("<<'EOF'", "don't\nEOF"),
+    ('<<"EOF"', "don't\nEOF"),
+    ("<<\\EOF", "don't\nEOF"),
+    ('<<E"O"F', "don't\nEOF"),
+    ("<<'a b'", "don't\na b"),
+    # only a line equal to the delimiter ends the body
+    ("<<EOF", "EOFx\n EOF\nx EOF\ndon't\nEOF"),
+    # <<- removes leading tabs, << does not
+    ("<<-EOF", "don't\n\t\tEOF"),
+    ("<<-'EOF'", "don't\n\tEOF"),
+    ("<<EOF", "\tEOF\ndon't\nEOF"),
+    # an unquoted delimiter joins a line ending in an unescaped backslash to the next
+    ("<<EOF", "don't\nEO\\\nF"),
+    ("<<EOF", "x\\\nEOF\ndon't\nEOF"),
+    ("<<EOF", "don't\nx\\\\\nEOF"),  # an escaped backslash does not join
+    # a quoted or escaped delimiter does not
+    ("<<'EOF'", "don't\nx\\\nEOF"),
+    ("<<\\EOF", "don't\nx\\\nEOF"),
+    ('<<E"O"F', "don't\nx\\\nEOF"),
+    ("<<'EOF'", "EO\\\nF\ndon't\nEOF"),
+])
+def test_heredoc_body_ends_at_its_delimiter_line(ctx, operator, body):
+    assert_blocked(ctx, [f'x="$(cat {operator}\n{body}\n)"; git push'])
+
+
+# @spec GUARD-CMD-029
+def test_hash_inside_quoted_double_parentheses_raises(ctx):
+    assert_raises(ctx, "cannot tell where a comment inside double quotes ends", [
+        'echo "$((1 #2))"',
+        'echo "$( ((1 #2)) )"',
+        'echo "$(\n((ls) # x\n)\n)"',
+        'echo "$(( $(ls # x\n) ))"',  # open further out, still inside the quotes
+    ])
+
+
+# @spec GUARD-CMD-023
+def test_escaped_quote_does_not_end_a_dollar_quoted_string(ctx):
+    assert_blocked(ctx, ["echo $'it\\'s # x'; git push"])
+    assert_allowed(ctx, [
+        "echo $'it\\'s' # ; git push",
+        "echo $'a\\';b' git push",
+        "echo \\$'a\\' # ; git push",  # an escaped $ leaves an ordinary single-quoted string
+    ])
+
+
 # @spec GUARD-CMD-010
 @pytest.mark.parametrize("command", ["bash -c 'git push'", "sh -lc \"git rebase main\"", "zsh -ec 'gh pr merge 1'",
                                      "/bin/bash -c 'echo && git push'", "bash -c 'bash -c \"git push\"'"])
@@ -916,3 +1206,14 @@ def test_shape_md_is_written_only_by_the_dispatched_planner_in_shape_or_repair(c
     for agent in AGENTS:
         d = write(ctx, agent, ctx.sd / "shape.md")
         assert d["allow"] is (allowed and agent == "forge-planner"), agent
+
+
+# @spec GUARD-CMD-001, GUARD-CMD-018, GUARD-CMD-020
+def test_ci_wait_commands_are_read_whole_and_allowed_for_scout(ctx):
+    ci = REPO_REFERENCE / "skills/forge-github-gh/references/ci.md"
+    blocks = [textwrap.dedent(b) for b in re.findall(r"^ *```bash\n(.*?)^ *```", ci.read_text(), re.M | re.S)]
+    definitions = next(b for b in blocks if "read_ci()" in b)
+    commands = [re.sub(r"<[a-z]+>", "x", b.replace("<definitions>\n", definitions)) for b in blocks]
+    assert len(commands) == 4
+    assert_allowed(ctx, commands, agent="forge-scout")
+    assert_blocked(ctx, [c + "git push\n" for c in commands], agent="forge-scout")

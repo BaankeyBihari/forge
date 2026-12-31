@@ -31,7 +31,10 @@ CLASS_OWNER = {"test": "forge-qa", "plan": "forge-spec-writer", "production": "f
 PARTITION_OWNER = {"planner": "forge-planner", "spec-writer": "forge-spec-writer",
                    "qa": "forge-qa", "dev": "forge-dev",
                    "verifier": "forge-verifier", "reviewer": "forge-reviewer", "scout": "forge-scout"}
-SEPARATORS = {";", "&&", "||", "|", "&", "(", ")", "|&", ";;"}
+SEPARATORS = set(";&|()")
+# Stand-ins for quoted or escaped separator characters, so shlex's tokens show which ones separate.
+HIDE = str.maketrans({c: chr(0xE000 + i) for i, c in enumerate(";&|()\n")})
+SHOW = str.maketrans({chr(0xE000 + i): c for i, c in enumerate(";&|()\n")})
 GIT_VALUE_OPTIONS = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env"}
 GIT_FORBIDDEN = {"merge", "checkout", "switch", "worktree", "rebase", "reset", "clean", "stash", "restore",
                  "update-ref", "filter-branch"}
@@ -182,17 +185,200 @@ def check_write(agent, call, sd, state):
 # ------------------------------------------------------------------ commands
 
 
+def _past_continuations(command, j):
+    while command.startswith("\\\n", j):
+        j += 2
+    return j
+
+
+def _delimiter(command, j):
+    """(delimiter, strip_tabs, quoted) of the here-document whose `<<` ends before j."""
+    j = _past_continuations(command, j)
+    strip_tabs = command[j:j + 1] == "-"
+    j = _past_continuations(command, j + strip_tabs)
+    while command[j:j + 1] in (" ", "\t"):
+        j = _past_continuations(command, j + 1)
+    if command[j:j + 1] == "#":
+        raise ValueError("here-document delimiter starts with #")
+    word, quote, quoted = "", "", False
+    while j < len(command):
+        c = command[j]
+        if not quote and c in " \t\n;&|<>()":
+            break
+        if c == quote:
+            quote = ""
+        elif not quote and c in "'\"":
+            quote, quoted = c, True
+        elif c == "\\" and quote != "'" and (not quote or command[j + 1:j + 2] in ("$", "`", '"', "\\", "\n")):
+            if command[j + 1:j + 2] != "\n":
+                word, quoted = word + command[j + 1:j + 2], True
+            j += 1
+        else:
+            word += c
+        j += 1
+    if not (word or quoted) or set(word) & set("$`\\\n"):
+        raise ValueError("here-document delimiter is not a plain word")
+    return word, strip_tabs, quoted
+
+
+def _body_end(command, i, delimiter, strip_tabs, quoted):
+    """Index of the newline, or end of command, that ends the delimiter line of the body at i."""
+    while i < len(command):
+        line, end = "", i - 1
+        while True:  # one line; an unquoted delimiter joins continued lines first
+            start = end + 1
+            end = command.find("\n", start)
+            end = len(command) if end < 0 else end
+            line += command[start:end]
+            if quoted or end == len(command) or (len(line) - len(line.rstrip("\\"))) % 2 == 0:
+                break
+            line = line[:-1]
+        if strip_tabs:
+            line = line.lstrip("\t")
+        if line == delimiter:
+            return end
+        if line.startswith(delimiter) and ")" in line[len(delimiter):]:
+            raise ValueError("here-document body line starts with the delimiter and holds a )")
+        i = end + 1
+    raise ValueError("here-document has no delimiter line")
+
+
+def _scan(command):
+    """command for shlex: continued lines joined, comments dropped, quoted separators hidden.
+
+    One pass that tracks quotes and open brackets. Every decision about an opener looks back at
+    `prev`, never ahead, so a continued line cannot split a two-character opener such as `$(`.
+    A here-document inside a quoted `$(...)` has its body passed over as text.
+    """
+    out = []
+    # open constructs as [closer, kind, pending here-documents]; kind is the closer for quotes,
+    # ${ and $[, else "sub" $(, "paren" (, "proc" <( >( =(, "arith" ((, or "ext" @(
+    stack = []
+    prev = ""   # last unquoted, unescaped character; "w" inside a word; "" at the start
+    i, n = 0, len(command)
+    while i < n:
+        c = command[i]
+        i += 1
+        quoted = any(f[0] == '"' for f in stack)
+        # inside double quotes, not counting ${ and $[ within them
+        in_dq = next((f[0] for f in reversed(stack) if f[0] not in "}]"), None) == '"'
+        top = stack[-1][0] if stack else None
+        # the innermost $( that is inside double quotes
+        first_dq = next((k for k, f in enumerate(stack) if f[0] == '"'), len(stack))
+        qsub = next((k for k in range(len(stack) - 1, first_dq, -1) if stack[k][1] == "sub"), None)
+        # kinds open since the innermost double quote, and whether backquotes and quotes are both open
+        since_dq = {f[1] for f in stack[next((k for k in reversed(range(len(stack))) if stack[k][0] == '"'), 0):]}
+        mixed = quoted and any(f[0] == "`" for f in stack) and not since_dq & {"}", "]", "arith", "ext"}
+        if c == "\\" and i < n:
+            if command[i] != "\n":
+                out.append(c + command[i].translate(HIDE))
+                prev = "w"
+            i += 1
+            continue
+        if c == "#" and not in_dq and prev in ("", " ", "\t", "\n", ";", "&", "|", "(", ")", "<", ">"):
+            if mixed or (quoted and "arith" in since_dq):
+                raise ValueError("cannot tell where a comment inside double quotes ends")
+            end = command.find("\n", i)
+            # in a quoted $( only what is open inside it keeps a comment; one with no newline stays
+            inside = stack if qsub is None else stack[qsub:]
+            if all(f[1] in ("sub", "paren", "proc") for f in inside) \
+                    and (qsub is None or (end >= 0 and all(f[0] != "`" for f in stack))):
+                i = n if end < 0 else end
+                continue
+        if c == "'" and not in_dq:  # read the whole string; in $'...' a \' does not end it
+            ansi, body = prev == "$", ""
+            while i < n and command[i] != "'":
+                step = 2 if ansi and command[i] == "\\" else 1
+                body += command[i:i + step]
+                i += step
+            body = body.translate(HIDE)
+            if quoted:  # within a shlex double-quoted string
+                body = "'" + body.replace("\\", "\\\\").replace('"', '\\"')
+            else:
+                body = "'" + body.replace("'", "'\\''")
+            out.append(body + command[i:i + 1])
+            i += 1
+            prev = "w"
+            continue
+        after = "w"
+        if c == '"':
+            if top == '"':
+                stack.pop()
+            else:
+                stack.append(['"', '"', []])
+            if quoted and (top != '"' or any(f[0] == '"' for f in stack)):
+                c = '\\"'  # a nested quote must not end shlex's string
+        elif c == "`":
+            opened = next((k for k, f in enumerate(stack) if f[0] == "`"), None)
+            if opened is None:
+                stack.append(["`", "`", []])
+            else:
+                del stack[opened:]
+        elif c == "(" and (not in_dq or prev == "$"):
+            extended = prev != "" and prev in "?*+@!"
+            kind = "ext" if extended else "sub" if prev == "$" else "proc" if prev in ("<", ">", "=") else "paren"
+            if prev == "(":  # (( reads as arithmetic, both parentheses
+                kind = stack[-1][1] = "arith"
+            stack.append([")", kind, []])
+            after = "("
+        elif c == "{" and prev == "$":
+            stack.append(["}", "}", []])
+        elif c == "[" and (prev == "$" or top == "]"):
+            stack.append(["]", "]", []])
+        elif c in ")}]" and c == top:
+            _, kind, pending = stack.pop()
+            if pending:
+                raise ValueError("$( closes before its here-document body starts")
+            if kind == "paren":
+                after = ")"
+        elif c == "$":
+            after = "w" if prev == "$" else "$"  # $$ is a variable
+        elif c == "<" and prev == "<" and not in_dq:
+            j = _past_continuations(command, i)
+            if command[j:j + 1] == "<":
+                after = "w"  # <<<
+            else:
+                after = c
+                if mixed:
+                    raise ValueError("cannot tell where a here-document inside double quotes ends")
+                # in arithmetic << is a shift, and in ${ } it is plain text
+                if qsub is not None and not {f[1] for f in stack[qsub:]} & {"}", "]", "arith"}:
+                    stack[qsub][2].append(_delimiter(command, i))
+        elif c in " \t\n;&|<>=?*+@!":
+            after = c
+        if quoted:
+            out.append(c.translate(HIDE))
+        else:
+            out.append(" ; " if c == "\n" else c)
+        prev = after
+        # the newline that starts the bodies: unquoted, and in the substitution that holds the <<
+        if c == "\n" and not in_dq and qsub is not None and stack[qsub][2] \
+                and all(f[1] != "sub" for f in stack[qsub + 1:]):
+            start = i
+            for here in stack[qsub][2]:
+                end = _body_end(command, start, *here)
+                start = end + 1
+            body = command[i:end].translate(HIDE)
+            out.append(body.replace("\\", "\\\\").replace('"', '\\"'))
+            stack[qsub][2].clear()
+            i, prev = end, "w"
+    if any(f[2] for f in stack):
+        raise ValueError("here-document has no delimiter line")
+    return "".join(out)
+
+
 def split_parts(command):
-    lexer = shlex.shlex(command.replace("\n", ";"), posix=True, punctuation_chars=True)
+    lexer = shlex.shlex(_scan(command), posix=True, punctuation_chars=True)
     lexer.whitespace_split = True
+    lexer.commenters = ""  # _scan drops comments; shlex would also start one inside a word
     parts, current = [], []
     for token in lexer:
-        if token in SEPARATORS:
+        if token and set(token) <= SEPARATORS:
             if current:
                 parts.append(current)
             current = []
         else:
-            current.append(token)
+            current.append(token.translate(SHOW))
     if current:
         parts.append(current)
     return parts
@@ -329,6 +515,8 @@ def _check_words(agent, words, depth=0, writes=()):
 # @spec GUARD-CMD-001, GUARD-CMD-002, GUARD-CMD-003, GUARD-CMD-004, GUARD-CMD-005, GUARD-CMD-006
 # @spec GUARD-CMD-007, GUARD-CMD-008, GUARD-CMD-009, GUARD-CMD-010, GUARD-CMD-011, GUARD-CMD-012
 # @spec GUARD-CMD-013, GUARD-CMD-014, GUARD-CMD-015, GUARD-CMD-016, GUARD-TRK-001, GUARD-TRK-002, GUARD-TRK-003
+# @spec GUARD-CMD-017, GUARD-CMD-018, GUARD-CMD-019, GUARD-CMD-020, GUARD-CMD-021, GUARD-CMD-022, GUARD-CMD-023
+# @spec GUARD-CMD-024, GUARD-CMD-025, GUARD-CMD-026, GUARD-CMD-027, GUARD-CMD-028, GUARD-CMD-029
 def check_command(agent, command, depth=0, writes=()):
     for words in split_parts(command):
         found = _check_words(agent, words, depth, writes)
