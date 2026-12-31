@@ -4005,6 +4005,19 @@ def test_repeated_repair_takes_the_queue_heads_notes(r):
     assert carried(r.run()) == ("repair", "fix", ["q.md"])
 
 
+# @spec ROUTE-REPEAT-001
+@pytest.mark.parametrize("answer, mode, notes", [("approve", "send", None), ("revise", "draft", "shorter")])
+def test_failed_report_repeats_its_mode_notes_and_draft(r, answer, mode, notes):
+    at_report(r)
+    assert pauses(r.result("REPORT_DRAFTED"), "report_approval")
+    first = r.user(answer, notes=notes)
+    assert dispatches(first, "forge-reporter", mode)
+    error(r)
+    again = r.run()
+    assert dispatches(again, "forge-reporter", mode)
+    assert carried(again) == carried(first)
+
+
 # @spec ROUTE-REPEAT-002
 def test_repeated_dispatch_has_new_id_head_base_and_current_scope_and_user_notes(r):
     r.patch(scope_manifest={"remaining": ["a/**"]})
