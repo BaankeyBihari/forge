@@ -1473,6 +1473,18 @@ def test_council_ruling_may_route_to_spec_writer(ws):
 
 
 # @spec SPOKE-PROTO-COMMIT-005
-@pytest.mark.skip(reason="skeleton")
-def test_stage_is_invalid_for_a_strict_dispatch_without_notes_or_user_notes():
-    pass
+@pytest.mark.parametrize("user_notes, status", [
+    (None, "STAGE_INVALID"),  # the field is missing
+    ([], "STAGE_INVALID"),
+    ([{"awaiting": "plan_approval", "phase": "PLAN_S1", "text": "rename the S1 requirement"}], "COMMITTED"),
+])
+def test_stage_is_invalid_for_a_strict_dispatch_without_notes_or_user_notes(ws, user_notes, status):
+    state = ws.dispatch("forge-spec-writer", phase="PLAN_S3", mode="strict")
+    if user_notes is not None:
+        state["lifecycle"]["invoke"]["user_notes"] = user_notes
+        write_state(ws.sp, state)
+    stage(ws.repo, {"docs/plan.md": "x\n"})
+    before = head(ws.repo)
+    out = ws.commit("Revise stage 1\n", "--stage", "LID-S1")
+    assert out["status"] == status
+    assert (head(ws.repo) == before) == (status == "STAGE_INVALID")

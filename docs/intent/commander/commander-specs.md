@@ -68,7 +68,7 @@ Specs in the sections from *Identity* onward describe the Commander skill's proc
 
 ## Answer events
 
-- [ ] **CMD-ANS-001**: When `answer` runs while `lifecycle.awaiting` is set and CMD-ANS-004 does not apply, `forge_hub.py` shall write `{"type": "user", "awaiting": <lifecycle.awaiting.kind>, "decision": <--decision>}`, plus `option` when `--option` is given and `notes` (the file's text) when `--notes-file` is given and the file holds a character other than whitespace, to `envelopes/answer-<YYYYMMDDTHHMMSSZ>.event.json`, and return `status` `OK` with its absolute path in `event_path`.
+- [x] **CMD-ANS-001**: When `answer` runs while `lifecycle.awaiting` is set and CMD-ANS-004 does not apply, `forge_hub.py` shall write `{"type": "user", "awaiting": <lifecycle.awaiting.kind>, "decision": <--decision>}`, plus `option` when `--option` is given and `notes` (the file's text) when `--notes-file` is given and the file holds a character other than whitespace, to `envelopes/answer-<YYYYMMDDTHHMMSSZ>.event.json`, and return `status` `OK` with its absolute path in `event_path`.
 - [x] **CMD-ANS-002**: If `answer` runs while `lifecycle.awaiting` is `null`, then `forge_hub.py` shall return `status` `NOT_PAUSED` and write nothing.
 - [x] **CMD-ANS-003**: If `answer`'s `--notes-file` cannot be read, then `forge_hub.py` shall exit `2` with a message on stderr and write nothing.
 - [ ] **CMD-ANS-004**: If `answer` is given a `--notes-file` holding a character other than whitespace and the router's function of ROUTE-NOTE-013 returns a refusal message for the decision and option, then `forge_hub.py` shall return `status` `NOTES_REFUSED` with that message in `detail` and write nothing.
