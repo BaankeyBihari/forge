@@ -37,18 +37,20 @@ Start **every** persona at once — one message, one Agent call per persona — 
 - the paths to read;
 - the ask: at most 300 words of assessment, preferred option, and risks.
 
-<!-- @spec SPOKE-COUNCIL-PROC-006 -->
+<!-- @spec SPOKE-COUNCIL-PROC-006, SPOKE-COUNCIL-PROC-007 -->
 ## 4. Write the decision matrix
 
 Write `council/<blocker id>-matrix-<YYYYMMDDTHHMMSSZ>.md` (current UTC time). The user chooses from it without reading anything else, so it holds:
 
 - the question;
-- two to four options labelled `A`, `B`, …, each with what it changes, which agent does the work, and its consequences;
+- two to four options labelled `A`, `B`, …, each with what it changes, which agent does the work, its consequences, and, quoted, each of the user's requests in `invoke.user_notes` it sets aside;
 - each persona's position and reason;
 - the dissenting risks;
 - the recommended option.
 
-<!-- @spec SPOKE-COUNCIL-RULE-001, SPOKE-COUNCIL-RULE-002, SPOKE-COUNCIL-RULE-003, SPOKE-COUNCIL-RULE-004, SPOKE-COUNCIL-RULE-005 -->
+Keep every option to the user's requests in `invoke.user_notes`, except an option that sets one aside and says so.
+
+<!-- @spec SPOKE-COUNCIL-RULE-001, SPOKE-COUNCIL-RULE-002, SPOKE-COUNCIL-RULE-003, SPOKE-COUNCIL-RULE-004, SPOKE-COUNCIL-RULE-005, SPOKE-COUNCIL-RULE-006 -->
 ## 5. Return the ruling
 
 Return `COUNCIL_RULING` with `ruling`:
@@ -69,4 +71,5 @@ Return `COUNCIL_RULING` with `ruling`:
 - One `options` entry per matrix option. Top-level `route_to` and `delta` are **copies of the recommended option's**.
 - Each `route_to`: the agents whose work carries the option out, from `forge-planner` (the shaping), `forge-spec-writer` (specs or the plan), `forge-qa`, `forge-dev`, **in that order**; empty when nothing needs changing (a flaky CI failure, a check that should simply run again). Each `delta`: exactly what those agents should change. A dispatch the ruling runs again receives the blocker file's `notes` followed by the chosen option's `delta`, so state in each `delta` only what changes, without repeating those `notes`.
 - For `TEST_CHANGE_REQUESTED` and `CONTRACT_MISMATCH`, route each option to the side it finds at fault: `forge-qa` for a test, `forge-dev` for code, `forge-spec-writer` for a spec.
-- `requires_user` is `true` for `CONCERNS`, when any option changes specs or a public interface, or when the personas disagree on the recommendation; otherwise `false`.
+- For an `AUDIT_FAILED`, `TESTS_FAILED`, or `TEST_CHANGE_REQUESTED` raised for an unmet request in `invoke.user_notes`, offer options that do the work and, where dropping the request is reasonable, one that sets it aside, with an empty `route_to` when nothing else needs changing.
+- `requires_user` is `true` for `CONCERNS`, when any option changes specs or a public interface, when any option sets aside a request in `invoke.user_notes`, or when the personas disagree on the recommendation; otherwise `false`.

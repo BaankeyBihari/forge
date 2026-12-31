@@ -16,6 +16,7 @@ The personas' raw output stays inside the council's own subagent context; the Hu
 - `invoke.panel` — the personas to convene, chosen by the router per blocker kind.
 - `context_refs[0]` — `council/<blocker id>.json`: the blocker's kind, raising agent, phase, details (a string from a spoke; `{findings: [...]}` from the commit gate), and the raising dispatch's `notes`. When a ruling runs the blocked dispatch again, that dispatch receives those `notes` followed by the chosen option's `delta` (router design), so a `delta` states only what changes. Later entries are the `context_refs` of the dispatch that raised the blocker.
 - `notes` — the user's reasons after rejecting an earlier ruling for the same blocker.
+- `user_notes` — the user's requests that stay with the workstream (spokes design, *The user's requests*). The options keep to them, except one that sets a request aside and says so.
 
 ## Procedure
 
@@ -28,7 +29,7 @@ The personas' raw output stays inside the council's own subagent context; the Hu
 
 ## Decision matrix
 
-The matrix file holds the question; two to four options labelled `A`, `B`, … — each with what it changes, which agent does the work, and its consequences; where each persona stands and why; the dissenting risks; and the recommended option. It is written for the user to choose from without reading anything else.
+The matrix file holds the question; two to four options labelled `A`, `B`, … — each with what it changes, which agent does the work, its consequences, and any of the user's requests it sets aside, quoted; where each persona stands and why; the dissenting risks; and the recommended option. It is written for the user to choose from without reading anything else.
 
 ## The ruling
 
@@ -39,11 +40,13 @@ The matrix file holds the question; two to four options labelled `A`, `B`, … �
 | `options` | `[{label, summary, route_to, delta}]`, one per option in the matrix |
 | `recommended` | The recommended option's label |
 | `route_to`, `delta` | Copies of the recommended option's `route_to` and `delta`, applied when the router auto-resolves |
-| `requires_user` | `true` when any option changes specs or a public interface, when the personas disagree on the recommendation, or for `CONCERNS`; otherwise `false` |
+| `requires_user` | `true` when any option changes specs or a public interface, when any option sets aside one of the user's requests, when the personas disagree on the recommendation, or for `CONCERNS`; otherwise `false` |
 
 `route_to` lists the agents whose work fixes the blocker (`forge-planner` for the shaping, `forge-spec-writer` for specs or the plan, `forge-qa`, `forge-dev`), in arrow order; it is empty when nothing needs changing — a flaky CI failure, or a check that should simply run again. `delta` says, for those agents, exactly what to change.
 
-When the user approves an option, the router applies that option's `route_to` and `delta`; for `CONCERNS` it carries the chosen option's `delta` into the `notes` of the re-dispatched phase that raised it (router design). For `TEST_CHANGE_REQUESTED` and `CONTRACT_MISMATCH`, `route_to` names whichever side is wrong: `forge-qa` for the test, `forge-dev` for the code, `forge-spec-writer` for the spec.
+**Setting a request aside.** Only the user can drop one of their own requests, so an option that leaves one undone names it in the matrix, and the ruling then needs the user in every mode. Once the user approves that option the request is settled: later spokes leave it undone and the verifier does not fail it. A blocker raised for a missing request, by the verifier or by dev for a missing test, therefore has options that do the work and, where dropping it is reasonable, one that sets it aside, with an empty `route_to` when nothing else needs changing.
+
+When the user approves an option, the router applies that option's `route_to` and `delta`, followed by any notes the user gave with the approval; for `CONCERNS` it carries the chosen option's `delta` into the `notes` of the re-dispatched phase that raised it (router design). For `TEST_CHANGE_REQUESTED` and `CONTRACT_MISMATCH`, `route_to` names whichever side is wrong: `forge-qa` for the test, `forge-dev` for the code, `forge-spec-writer` for the spec.
 
 ## Personas
 

@@ -121,8 +121,11 @@ class Router:
         write_state(self.sp, state)
 
     def goto(self, phase, **lifecycle):
-        """Place the workstream in phase with nothing outstanding, then let the router dispatch."""
-        self.patch(lifecycle={"current_phase": phase, "dispatched": None, "awaiting": None, **lifecycle})
+        """Place the workstream in phase with nothing outstanding, then let the router dispatch.
+
+        The latest invocation is forgotten, so the dispatch repeats nothing from another phase."""
+        self.patch(lifecycle={"current_phase": phase, "dispatched": None, "awaiting": None, "invoke": None,
+                              **lifecycle})
         return self.run()
 
     # -- spoke work
@@ -3640,3 +3643,590 @@ def test_planner_repair_scope_that_is_not_allowed_is_envelope_invalid(r, spec_wo
     r.patch(lifecycle={"spec_work": spec_work})
     r.goto("REPAIR", resume_phase="VERIFY_FINAL", repair_queue=[item("forge-planner", "reshape", "blk-1")])
     unchanged_stop(r, lambda: r.result("REPAIR_COMMITTED", scope={"assigned": assigned}))
+
+
+def user_notes(r):
+    return r.state()["lifecycle"].get("user_notes", [])
+
+
+def note(text, awaiting="edit_window", phase="QA_SKEL"):
+    return {"awaiting": awaiting, "phase": phase, "text": text}
+
+
+def error(r):
+    """Fail the outstanding dispatch, so the next call without an event runs the phase again."""
+    assert stops(r.result("ERROR", escalation={"details": "boom"}), "AGENT_ERROR")
+
+
+def reconcile(r):
+    """Pass the outstanding RECONCILE dispatch."""
+    return r.result("PASS", scope={"completed": [], "remaining": ["src/**"]})
+
+
+def drift(r, name="h"):
+    r.human_commit({f"src/{name}.py": f"{name}\n"})
+
+
+def opts_of(r):
+    return r.state()["lifecycle"].get("after_reconcile_opts")
+
+
+def set_invoke(r, notes="keep this", refs=("x.md",)):
+    with_notes(r, notes)
+    with_context_refs(r, list(refs))
+
+
+def carried(decision):
+    invoke = decision["invoke"]
+    return invoke["mode"], invoke["notes"], invoke["context_refs"]
+
+
+# @spec ROUTE-DISP-002
+def test_invocation_carries_user_notes(r):
+    invoke = r.start()["invoke"]
+    assert {"dispatch_id", "agent", "mode", "state_path", "base_sha", "assigned_scope", "context_refs", "notes",
+            "user_notes"} <= set(invoke)
+    assert invoke["user_notes"] == []
+
+
+# @spec ROUTE-BUILD-003
+def test_spec_writer_mode_exceptions_for_repeat_and_drift(r):
+    set_mode(r, repo_mode="LID", mode="collab")
+    assert dispatches(r.goto("PLAN_S2"), "forge-spec-writer", "strict")
+    assert mode_set(r.mode("collab-qa"), "collab-qa")
+    error(r)
+    assert dispatches(r.run(), "forge-spec-writer", "strict")  # repeated: the mode it had
+    drift(r)
+    assert dispatches(r.run(), "forge-verifier", "RECONCILE")
+    assert dispatches(reconcile(r), "forge-spec-writer", "strict")  # restored from a repeat
+
+
+# @spec ROUTE-BUILD-031
+def test_reconcile_pass_restores_and_clears_after_reconcile_opts(r):
+    r.goto("DEV_FULL")
+    set_invoke(r)
+    drift(r)
+    assert dispatches(r.run(), "forge-verifier", "RECONCILE")
+    assert opts_of(r)
+    decision = reconcile(r)
+    assert dispatches(decision, "forge-dev", "full") and decision["invoke"]["notes"] == "keep this"
+    lc = r.state()["lifecycle"]
+    assert lc["after_reconcile"] is None and lc["after_reconcile_opts"] is None
+
+
+# @spec ROUTE-BLK-023
+@pytest.mark.parametrize("notes, expected", [("also X", f"fix\n{DELTA_A}\nalso X"), (None, f"fix\n{DELTA_A}")])
+def test_ruling_with_empty_route_to_in_repair_appends_delta_then_user_notes(r, notes, expected):
+    r.goto("REPAIR", repair_queue=[item("forge-qa", "fix", None)], resume_phase="VERIFY_FINAL")
+    r.result("CONTRACT_MISMATCH", escalation={"details": "the spec and the test disagree"})
+    assert pauses(r.result("COUNCIL_RULING", ruling=ruling([])), "council_signoff")
+    decision = r.user("approve", option="A", notes=notes)
+    assert dispatches(decision, "forge-qa", "repair") and decision["invoke"]["notes"] == expected
+    assert r.state()["lifecycle"]["repair_queue"][0]["notes"] == expected
+
+
+# @spec ROUTE-BLK-026
+@pytest.mark.parametrize("delta, notes, expected", [
+    (DELTA_A, "also X", f"{DELTA_A}\nalso X"),
+    ("", "also X", "also X"),
+    (DELTA_A, None, DELTA_A),
+])
+def test_queued_repair_notes_are_delta_then_user_notes(r, delta, notes, expected):
+    blocked = r.goto("VERIFY_FINAL")["invoke"]["context_refs"]
+    r.result("TESTS_FAILED", escalation={"details": "red"})
+    shown = ruling(["forge-qa", "forge-dev"])
+    shown["options"][0]["delta"] = delta
+    assert pauses(r.result("COUNCIL_RULING", ruling=shown), "council_signoff")
+    assert dispatches(r.user("approve", option="A", notes=notes), "forge-qa", "repair")
+    queue = r.state()["lifecycle"]["repair_queue"]
+    assert [i["notes"] for i in queue] == [expected, expected]
+    assert all(i["context_refs"] == ["council/matrix.md", *blocked] for i in queue)
+
+
+# @spec ROUTE-BLK-014
+def test_findings_signoff_notes_append_to_that_blockers_repair_items(r):
+    assert pauses(review_findings(r, ["forge-dev", "forge-planner"]), "findings_signoff")
+    decision = r.user("approve", notes="keep the old flag")
+    assert dispatches(decision, "forge-planner", "repair")
+    assert decision["invoke"]["notes"] == "fix for forge-planner\nkeep the old flag"
+    assert [i["notes"] for i in r.state()["lifecycle"]["repair_queue"]] == [
+        "fix for forge-planner\nkeep the old flag", "fix for forge-dev\nkeep the old flag"]
+
+
+# @spec ROUTE-BLK-027
+@pytest.mark.parametrize("blocked, delta, expected", [
+    ("original", DELTA_A, f"original\n{DELTA_A}\nalso X"),
+    (None, "", "also X"),
+])
+def test_redispatch_notes_end_with_the_approve_answers_notes(r, blocked, delta, expected):
+    r.goto("DEV_FULL")
+    with_notes(r, blocked)
+    r.result("TEST_CHANGE_REQUESTED", escalation={"details": "d"})
+    shown = ruling([])
+    shown["options"][0]["delta"] = delta
+    assert pauses(r.result("COUNCIL_RULING", ruling=shown), "council_signoff")
+    decision = r.user("approve", option="A", notes="also X")
+    assert dispatches(decision, "forge-dev", "full") and decision["invoke"]["notes"] == expected
+
+
+# @spec ROUTE-HC-002
+def test_human_code_approval_notes_follow_the_approval_id(r):
+    escalate_in_repair(r)
+    decision = r.user("approve", notes="keep its signature")
+    [approval] = r.state()["approvals"]
+    notes = decision["invoke"]["notes"]
+    assert in_order(notes, "fix the parser", approval["id"], "keep its signature"), notes
+    assert notes.endswith("keep its signature")
+
+
+# @spec ROUTE-NOTE-001
+@pytest.mark.parametrize("setup, kind, answer", [
+    (plan_approval, "plan_approval", "approve"),
+    (stage_approval, "plan_approval", "approve"),
+    (shaping_approval, "plan_approval", "approve"),
+    (lambda r: edit_window(r, "QA_SKEL", True), "edit_window", "continue"),
+])
+def test_plan_approval_and_edit_window_notes_are_recorded_in_user_notes(r, setup, kind, answer):
+    setup(r)
+    phase = r.state()["lifecycle"]["current_phase"]
+    text = "  add a test for empty input\nand one for ties  "
+    decision = r.user(answer, notes=text)
+    assert decision["action"] == "dispatch", decision
+    assert user_notes(r) == [{"awaiting": kind, "phase": phase, "text": text}]
+    assert decision["invoke"]["user_notes"] == user_notes(r)
+
+
+# @spec ROUTE-NOTE-002
+def test_every_dispatch_carries_all_user_notes_oldest_first(r):
+    entries = [note("first"), note("second")]
+    r.patch(lifecycle={"user_notes": entries})
+    for phase in ("VERIFY_FINAL", "DEV_FULL", "QA_FULL"):
+        assert r.goto(phase)["invoke"]["user_notes"] == entries, phase
+    assert raise_blocker(r, "TESTS_FAILED", "VERIFY_FINAL")["invoke"]["user_notes"] == entries  # council
+    repair = r.goto("REPAIR", repair_queue=[item("forge-dev", "fix", None)], resume_phase="VERIFY_FINAL")
+    assert repair["invoke"]["user_notes"] == entries
+    state = r.state()
+    del state["lifecycle"]["user_notes"]
+    write_state(r.sp, state)
+    assert r.goto("DEV_FULL")["invoke"]["user_notes"] == []
+
+
+# @spec ROUTE-NOTE-003
+def test_user_notes_entries_are_never_changed_or_removed(r):
+    old = note("add a test")
+    r.patch(lifecycle={"user_notes": [old]})
+    plan_approval(r)
+    r.user("approve", notes="add a test")  # the same text again is a new entry
+    kept = user_notes(r)
+    assert kept[0] == old and len(kept) == 2
+    error(r)
+    r.run()
+    r.result("PASS")
+    drift(r)
+    r.run()
+    assert user_notes(r) == kept
+
+
+# @spec ROUTE-NOTE-004
+@pytest.mark.parametrize("blank", [None, "", "  \n\t "])
+def test_blank_notes_count_as_no_notes(r, blank):
+    plan_approval(r)
+    decision = r.run({"type": "user", "awaiting": "plan_approval", "decision": "approve", "notes": blank})
+    assert dispatches(decision, "forge-verifier", "POST_PLAN") and user_notes(r) == []
+    r.patch(anchors={"verifier_pass_sha": head(r.wt), "reviewer_pass_sha": head(r.wt)})
+    r.goto("REPORT")
+    assert pauses(r.result("REPORT_DRAFTED"), "report_approval")  # refuses notes, but blank ones are none
+    decision = r.run({"type": "user", "awaiting": "report_approval", "decision": "approve", "notes": blank})
+    assert dispatches(decision, "forge-reporter", "send") and decision["invoke"]["notes"] is None
+
+
+# @spec ROUTE-NOTE-005
+def test_edit_window_before_verify_final_refuses_notes(r):
+    edit_window(r, "DEV_FULL", False)
+    before = r.sp.read_bytes()
+    decision = r.user("continue", notes="rename it")
+    assert stops(decision, "EVENT_INVALID") and "commit" in decision["detail"] and "without notes" in decision["detail"]
+    assert r.sp.read_bytes() == before
+    assert dispatches(r.user("continue"), "forge-verifier", "VERIFY_FINAL")
+
+
+# @spec ROUTE-NOTE-006
+def test_ready_for_qa_approval_with_empty_scope_refuses_notes(r):
+    r.start()
+    assert pauses(r.result("READY_FOR_QA", scope={"assigned": []}), "plan_approval")
+    before = r.sp.read_bytes()
+    decision = r.user("approve", notes="add a test")
+    assert stops(decision, "EVENT_INVALID") and "revise" in decision["detail"]
+    assert r.sp.read_bytes() == before
+    assert r.user("approve")["action"] == "dispatch"
+
+
+# @spec ROUTE-NOTE-007
+@pytest.mark.parametrize("kind, phase", [("AUDIT_FAILED", "POST_PLAN"), ("TESTS_FAILED", "VERIFY_FINAL"),
+                                         ("CI_FAILED", "CI_WATCH")])
+def test_council_signoff_option_with_empty_route_to_refuses_notes_on_failure_blockers(r, kind, phase):
+    raise_blocker(r, kind, phase)
+    assert pauses(r.result("COUNCIL_RULING", ruling=ruling([])), "council_signoff")
+    before = r.sp.read_bytes()
+    decision = r.user("approve", option="A", notes="also X")
+    assert stops(decision, "EVENT_INVALID") and "reject" in decision["detail"]
+    assert r.sp.read_bytes() == before
+    assert dispatches(r.user("approve", option="B", notes="also X"), "forge-dev", "repair")
+
+
+# @spec ROUTE-NOTE-008
+@pytest.mark.parametrize("answer", ["approve", "skip"])
+def test_report_approval_and_skip_refuse_notes(r, answer):
+    at_report(r)
+    assert pauses(r.result("REPORT_DRAFTED"), "report_approval")
+    before = r.sp.read_bytes()
+    decision = r.user(answer, notes="shorter")
+    assert stops(decision, "EVENT_INVALID") and "revise" in decision["detail"]
+    assert r.sp.read_bytes() == before
+
+
+# @spec ROUTE-NOTE-009
+def test_commit_check_human_code_approval_refuses_notes(r):
+    assert pauses(gate_finds_human_code(r)[0], "human_code_approval")
+    before = r.sp.read_bytes()
+    decision = r.user("approve", notes="fine, but tidy it")
+    assert stops(decision, "EVENT_INVALID") and "without notes" in decision["detail"]
+    assert r.sp.read_bytes() == before and r.state()["approvals"] == []
+
+
+def at_manual_merge(r):
+    at_publish(r, "merge")
+    r.result("MERGE_READY", publish_target="merge")
+
+
+def at_ci_none(r):
+    r.goto("CI_WATCH")
+    r.result("CI_NONE")
+
+
+def at_idea_promotion(r):
+    r.patch(identity={"flow": "idea"})
+    at_promotion(r)
+
+
+def at_dirty_tree(r):
+    Path(r.wt, "scratch.txt").write_text("dirty\n")
+    r.goto("DEV_FULL")
+
+
+def at_attempt_limit(r):
+    r.goto("DEV_FULL", attempts={"DEV_FULL": 3})
+
+
+# @spec ROUTE-NOTE-010
+@pytest.mark.parametrize("setup, kind, decision, option", [
+    (at_publish_approval, "publish_approval", "approve", "push"),
+    (at_publish_approval, "publish_approval", "hold", None),
+    (at_manual_merge, "manual_merge", "done", None),
+    (at_ci_none, "ci_none", "approve", None),
+    (at_ci_none, "ci_none", "wait", None),
+    (at_idea_promotion, "promotion", "promote", None),
+    (at_idea_promotion, "promotion", "close", None),
+    (at_dirty_tree, "dirty_tree", "checkpoint", None),
+    (at_dirty_tree, "dirty_tree", "stash", None),
+    (at_attempt_limit, "attempt_limit", "retry", None),
+    (at_attempt_limit, "attempt_limit", "stop", None),
+])
+def test_pauses_that_cannot_carry_notes_refuse_them(r, setup, kind, decision, option):
+    setup(r)
+    assert r.state()["lifecycle"]["awaiting"]["kind"] == kind
+    before = r.sp.read_bytes()
+    out = r.user(decision, option=option, notes="and also X")
+    assert stops(out, "EVENT_INVALID") and "without notes" in out["detail"], out
+    assert r.sp.read_bytes() == before
+
+
+# @spec ROUTE-NOTE-011
+def test_refused_notes_return_event_invalid_and_change_no_state(r):
+    at_publish_approval(r)
+    message = load_module("next_step").notes_refusal(r.state(), "approve", "push")
+    before = r.sp.read_bytes()
+    decision = r.user("approve", option="push", notes="and X")
+    assert stops(decision, "EVENT_INVALID") and message and decision["detail"] == message
+    assert r.sp.read_bytes() == before
+    assert pauses(r.run(), "publish_approval")
+
+
+# @spec ROUTE-NOTE-012
+@pytest.mark.parametrize("decision, option", [("maybe", None), ("approve", "nowhere"), ("approve", None)])
+def test_other_invalidity_is_reported_before_the_notes_refusal(r, decision, option):
+    at_publish_approval(r)
+    plain = r.user(decision, option=option)
+    noted = r.user(decision, option=option, notes="and X")
+    assert stops(noted, "EVENT_INVALID") and noted["detail"] == plain["detail"]
+
+
+# @spec ROUTE-NOTE-013
+def test_importable_function_returns_the_notes_refusal_without_changing_state(r):
+    refusal = load_module("next_step").notes_refusal
+
+    def ask(decision, option=None):
+        state = r.state()
+        before = json.dumps(state, sort_keys=True)
+        answer = refusal(state, decision, option)
+        assert json.dumps(state, sort_keys=True) == before
+        return answer
+
+    r.start()
+    assert ask("approve") is None  # no pause pending
+    council_signoff(r)
+    assert ask("approve", "A") is None and ask("approve", "Z") is None and ask("maybe") is None
+    r.user("reject", notes="again")
+    r.result("COUNCIL_RULING", ruling=ruling([]))
+    message = ask("approve", "A")
+    assert isinstance(message, str) and message
+    assert ask("approve", "B") is None
+
+
+# @spec ROUTE-REPEAT-001
+@pytest.mark.parametrize("status", ["ERROR", "MERGE_BLOCKED"])
+def test_call_without_event_repeats_mode_notes_and_context_refs(r, status):
+    at_publish(r, "merge")
+    set_invoke(r)
+    if status == "ERROR":
+        error(r)
+    else:
+        r.result(status, publish_target="merge", escalation={"details": "conflict"})
+    decision = r.run()
+    assert dispatches(decision, "forge-publisher", "merge")
+    assert carried(decision) == ("merge", "keep this", ["x.md"])
+
+
+# @spec ROUTE-REPEAT-001, ROUTE-BLK-015
+def test_repeated_repair_takes_the_queue_heads_notes(r):
+    r.goto("REPAIR", repair_queue=[item("forge-dev", "fix", None, ["q.md"])], resume_phase="VERIFY_FINAL")
+    set_invoke(r, "stale", ["stale.md"])
+    error(r)
+    assert carried(r.run()) == ("repair", "fix", ["q.md"])
+
+
+# @spec ROUTE-REPEAT-001
+@pytest.mark.parametrize("answer, mode, notes", [("approve", "send", None), ("revise", "draft", "shorter")])
+def test_failed_report_repeats_its_mode_notes_and_draft(r, answer, mode, notes):
+    at_report(r)
+    assert pauses(r.result("REPORT_DRAFTED"), "report_approval")
+    first = r.user(answer, notes=notes)
+    assert dispatches(first, "forge-reporter", mode)
+    error(r)
+    again = r.run()
+    assert dispatches(again, "forge-reporter", mode)
+    assert carried(again) == carried(first)
+
+
+# @spec ROUTE-REPEAT-002
+def test_repeated_dispatch_has_new_id_head_base_and_current_scope_and_user_notes(r):
+    r.patch(scope_manifest={"remaining": ["a/**"]})
+    first = r.goto("DEV_FULL")["invoke"]
+    error(r)
+    r.human_commit({"src/h.py": "h\n"})
+    r.patch(anchors={"last_known_head_sha": head(r.wt)}, scope_manifest={"remaining": ["b/**"]},
+            lifecycle={"user_notes": [note("later")]})
+    again = r.run()["invoke"]
+    assert again["dispatch_id"] != first["dispatch_id"]
+    assert again["base_sha"] == head(r.wt) != first["base_sha"]
+    assert again["assigned_scope"] == ["b/**"] and again["user_notes"] == [note("later")]
+
+
+# @spec ROUTE-REPEAT-003
+@pytest.mark.parametrize("how", ["repeat", "restore"])
+@pytest.mark.parametrize("target", ["COUNCIL", "DEV_FULL"])
+def test_repeated_or_restored_context_refs_list_each_file_once_in_order(r, target, how):
+    with_task(r)
+    if target == "COUNCIL":
+        first = raise_blocker(r, "CONCERNS", "PLAN")
+    else:
+        first = r.goto("DEV_FULL", plan_input="/p/env.json", spec_work=False)
+    refs = first["invoke"]["context_refs"]
+    assert len(refs) > 1 and len(set(refs)) == len(refs)
+    if how == "repeat":
+        error(r)
+        assert r.run()["invoke"]["context_refs"] == refs
+    else:
+        drift(r)
+        assert dispatches(r.run(), "forge-verifier", "RECONCILE")
+        assert reconcile(r)["invoke"]["context_refs"] == refs
+
+
+# @spec ROUTE-REPEAT-004
+def test_drift_while_dispatched_takes_the_repeat_as_next_phase(r):
+    r.goto("DEV_FULL")
+    set_invoke(r)
+    drift(r)
+    assert dispatches(r.run(), "forge-verifier", "RECONCILE")
+    assert r.state()["lifecycle"]["after_reconcile"] == "DEV_FULL"
+    assert carried(reconcile(r)) == ("full", "keep this", ["x.md"])
+
+
+# @spec ROUTE-REPEAT-005
+@pytest.mark.parametrize("how", ["repeat", "restore"])
+def test_guard_turning_a_repeat_into_verify_final_drops_notes_refs_and_mode(r, how):
+    at_publish(r, "merge")
+    set_invoke(r)
+    if how == "repeat":
+        error(r)
+        r.human_commit({"src/h.py": "h\n"})
+        r.patch(anchors={"last_known_head_sha": head(r.wt)})  # no drift, but the passes are stale
+        decision = r.run()
+    else:
+        drift(r)
+        assert dispatches(r.run(), "forge-verifier", "RECONCILE")
+        decision = reconcile(r)
+    assert dispatches(decision, "forge-verifier", "VERIFY_FINAL")
+    assert decision["invoke"]["notes"] is None and "x.md" not in decision["invoke"]["context_refs"]
+
+
+# @spec ROUTE-DRIFT-002
+def test_drift_sets_after_reconcile_and_its_opts_then_reconciles(r):
+    r.goto("DEV_FULL")
+    set_invoke(r)
+    drift(r)
+    assert dispatches(r.run(), "forge-verifier", "RECONCILE")
+    lc = r.state()["lifecycle"]
+    assert lc["after_reconcile"] == "DEV_FULL"
+    assert "keep this" in json.dumps(lc["after_reconcile_opts"]) and "x.md" in json.dumps(lc["after_reconcile_opts"])
+
+
+def drift_then_revise(r):
+    plan_approval(r)
+    drift(r)
+    return r.user("revise", notes="split the parser")
+
+
+def drift_then_ruling(r):
+    r.goto("DEV_FULL")
+    r.result("TEST_CHANGE_REQUESTED", escalation={"details": "d"})
+    r.result("COUNCIL_RULING", ruling=ruling([]))
+    drift(r)
+    return r.user("approve", option="A")
+
+
+def drift_after_mode_switch(r):
+    r.goto("DEV_FULL")
+    r.result("TEST_CHANGE_REQUESTED", escalation={"details": "d"})
+    r.result("COUNCIL_RULING", ruling=ruling([]))
+    assert mode_set(r.mode("delivery"), "delivery")
+    drift(r)
+    return r.run()
+
+
+def drift_again_at_reconcile(r):
+    r.goto("DEV_FULL")
+    with_notes(r, DELTA_A)
+    drift(r)
+    assert dispatches(r.run(), "forge-verifier", "RECONCILE")
+    base = r.state()["lifecycle"]["dispatched"]["base_sha"]
+    drift(r, "again")
+    return r.result("PASS", head_sha=base, scope={"completed": [], "remaining": ["src/**"]})
+
+
+def drift_after_dirty_tree(r):
+    r.goto("DEV_FULL")
+    with_notes(r, DELTA_A)
+    scratch = Path(r.wt, "scratch.txt")
+    scratch.write_text("dirty\n")
+    assert pauses(r.run(), "dirty_tree")
+    scratch.unlink()
+    drift(r)
+    return r.user("checkpoint")
+
+
+# @spec ROUTE-DRIFT-012
+@pytest.mark.parametrize("source, agent, mode, notes", [
+    (drift_then_revise, "forge-spec-writer", "naive", "split the parser"),
+    (drift_then_ruling, "forge-dev", "full", DELTA_A),
+    (drift_after_mode_switch, "forge-dev", "full", DELTA_A),
+    (drift_again_at_reconcile, "forge-dev", "full", DELTA_A),
+    (drift_after_dirty_tree, "forge-dev", "full", DELTA_A),
+])
+def test_after_reconcile_opts_hold_the_next_dispatchs_notes_refs_and_mode(r, source, agent, mode, notes):
+    assert dispatches(source(r), "forge-verifier", "RECONCILE")
+    stored = opts_of(r)
+    assert notes in json.dumps(stored)
+    decision = reconcile(r)
+    assert dispatches(decision, agent, mode) and decision["invoke"]["notes"] == notes
+
+
+# @spec ROUTE-DRIFT-013
+def test_reconcile_pass_dispatches_with_the_stored_opts(r):
+    r.goto("REPAIR", repair_queue=[item("forge-dev", "fix", None, ["q.md"])], resume_phase="VERIFY_FINAL")
+    drift(r)
+    assert dispatches(r.run(), "forge-verifier", "RECONCILE")
+    state = r.state()
+    state["lifecycle"]["repair_queue"][0]["notes"] = "newer"
+    write_state(r.sp, state)
+    assert carried(reconcile(r)) == ("repair", "newer", ["q.md"])  # REPAIR reads the queue head
+
+
+# @spec ROUTE-DRIFT-016
+def test_restored_planning_dispatch_takes_mode_from_current_config(r):
+    shaping_approval(r, True, repo_mode="LID", mode="collab")
+    drift(r)
+    assert dispatches(r.user("approve"), "forge-verifier", "RECONCILE")
+    assert mode_set(r.mode("collab-qa"), "collab-qa")
+    decision = reconcile(r)
+    assert dispatches(decision, "forge-spec-writer", "auto") and decision["phase"] == "PLAN_S1"
+
+
+# @spec ROUTE-DRIFT-016
+def test_restored_revision_keeps_its_mode(r):
+    set_mode(r, repo_mode="LID", mode="collab")
+    r.goto("PLAN_S4")
+    assert pauses(r.result("READY_FOR_QA", scope={"assigned": ["src/**"]}), "plan_approval")
+    drift(r)
+    assert dispatches(r.user("revise", notes="split it"), "forge-verifier", "RECONCILE")
+    assert mode_set(r.mode("collab-qa"), "collab-qa")
+    decision = reconcile(r)
+    assert dispatches(decision, "forge-spec-writer", "strict") and decision["invoke"]["notes"] == "split it"
+
+
+# @spec ROUTE-DRIFT-017
+@pytest.mark.parametrize("stored", [{"after_reconcile_opts": None}, {}])
+def test_missing_after_reconcile_opts_dispatch_a_plain_phase(r, stored):
+    r.goto("RECONCILE", after_reconcile="DEV_FULL", plan_input="/p/env.json", **stored)
+    with_notes(r, "stale")
+    assert carried(reconcile(r)) == ("full", None, ["/p/env.json"])
+
+
+# @spec ROUTE-DRIFT-014
+@pytest.mark.parametrize("phase", ["REPORT", "CI_WATCH"])
+def test_drift_before_report_or_ci_watch_stores_no_opts(r, phase):
+    r.patch(anchors={"last_known_head_sha": head(r.wt)},
+            lifecycle={"current_phase": phase, "after_reconcile_opts": {"notes": "stale"}})
+    drift(r)
+    assert dispatches(r.run(), "forge-verifier", "RECONCILE")
+    lc = r.state()["lifecycle"]
+    assert lc["after_reconcile"] == "VERIFY_FINAL" and lc["after_reconcile_opts"] is None
+
+
+# @spec ROUTE-DRIFT-015
+def test_report_notes_lost_to_drift_move_to_user_notes(r):
+    at_report(r)
+    assert pauses(r.result("REPORT_DRAFTED"), "report_approval")
+    drift(r)
+    decision = r.user("revise", notes="shorter")
+    assert dispatches(decision, "forge-verifier", "RECONCILE")
+    entry = {"awaiting": "report_approval", "phase": "REPORT", "text": "shorter"}
+    assert user_notes(r) == [entry] and decision["invoke"]["user_notes"] == [entry]
+
+
+# @spec ROUTE-DRIFT-007
+def test_drift_at_close_reconciles_with_no_opts(r):
+    r.goto("CI_WATCH")
+    r.patch(lifecycle={"after_reconcile_opts": {"notes": "stale"}})
+    drift(r)
+    decision = r.result("CI_GREEN", head_sha=r.state()["lifecycle"]["dispatched"]["base_sha"])
+    assert dispatches(decision, "forge-verifier", "RECONCILE")
+    lc = r.state()["lifecycle"]
+    assert lc["after_reconcile"] == "VERIFY_FINAL" and lc["after_reconcile_opts"] is None
+
+
+# @spec ROUTE-PAUSE-002
+def test_answer_with_refused_notes_is_event_invalid(r):
+    at_manual_merge(r)
+    unchanged_stop(r, lambda: r.user("done", notes="and X"), "EVENT_INVALID")
+    assert pauses(r.run(), "manual_merge")

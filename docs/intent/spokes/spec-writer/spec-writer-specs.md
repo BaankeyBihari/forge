@@ -32,7 +32,8 @@ Every spec here describes what the `forge-spec-writer` skill tells the spec writ
 - [D] **SPOKE-SPEC-FORK-004**: When re-dispatched in mode `strict`, `auto`, or `naive` after an approved council ruling, the `forge-spec-writer` skill shall tell the spec writer to apply the option whose label the `council_decisions` entry for the ruling's blocker holds in `option`, as the decision matrix describes that option, reading the matrix for its reasons.
 - [D] **SPOKE-SPEC-FORK-005**: When re-dispatched in mode `strict`, `auto`, or `naive` after an approved council ruling, the `forge-spec-writer` skill shall tell the spec writer that the decision matrix of that ruling is the last entry of `context_refs`, and that its file name, `council/<blocker id>-matrix-<timestamp>.md`, names the blocker whose `council_decisions` entry holds the approved option.
 - [D] **SPOKE-SPEC-FORK-006**: The `forge-spec-writer` skill shall tell the spec writer, when re-dispatched in mode `strict`, `auto`, or `naive` after an approved council ruling, that `notes` hold the blocked dispatch's `notes`, when it had any, followed by the approved option's `delta`, when the council gave one, and to apply that `delta` as a change to the request those earlier `notes` make.
-- [D] **SPOKE-SPEC-FORK-007**: The `forge-spec-writer` skill shall tell the spec writer, when re-dispatched in mode `strict`, `auto`, or `naive` after an approved council ruling whose approved option has an empty `delta`, to apply that option from the decision matrix alone, together with the blocked dispatch's `notes` when `notes` carry any.
+- [D] **SPOKE-SPEC-FORK-007**: The `forge-spec-writer` skill shall tell the spec writer, when re-dispatched in mode `strict`, `auto`, or `naive` after an approved council ruling whose approved option has an empty `delta`, to apply that option from the decision matrix alone, together with the blocked dispatch's `notes` and the user's text per SPOKE-SPEC-FORK-008 when `notes` carry either.
+- [D] **SPOKE-SPEC-FORK-008**: The `forge-spec-writer` skill shall tell the spec writer that after an approved council ruling or findings sign-off, mode `repair` included, `notes` may end with the user's own text, and to apply it as what the user asks beyond the option or finding, holding to it where the two conflict.
 
 ## Scope and revisions
 
@@ -40,6 +41,12 @@ Every spec here describes what the `forge-spec-writer` skill tells the spec writ
 - [D] **SPOKE-SPEC-SCOPE-002**: The `forge-spec-writer` skill shall tell the spec writer to name in the summary of a `READY_FOR_QA` envelope, with its path, every edit to a test or production path the plan as a whole makes that no test will check, not only those the current dispatch added, such as an `@spec` tag, a comment, or prose in a profile or skill reference.
 - [D] **SPOKE-SPEC-REV-001**: When re-dispatched after `revise`, the `forge-spec-writer` skill shall tell the spec writer to change what the user's `notes` ask for and commit each change under the stage it belongs to.
 - [D] **SPOKE-SPEC-DEFER-001**: The `forge-spec-writer` skill shall tell the spec writer to mark with `D` each spec whose behavior no automated test can verify, and to state in that spec file why it is deferred.
+
+## The user's requests
+
+- [D] **SPOKE-SPEC-REQ-001**: The `forge-spec-writer` skill shall tell the spec writer in modes `strict` and `auto` to make the change a request in `invoke.user_notes` asks of the design, the specs, or the plan in the first dispatch that finds the change not yet made, a repeat after an `ERROR` included, before that dispatch's own stage's work, and to commit it with `--stage` naming the stage it belongs to.
+- [D] **SPOKE-SPEC-REQ-002**: The `forge-spec-writer` skill shall tell the spec writer to cover a request in `invoke.user_notes` for a test or for production code in the plan where it needs a spec or widens the scope, and otherwise to leave it to QA and dev.
+- [D] **SPOKE-SPEC-REQ-003**: The `forge-spec-writer` skill shall tell the spec writer in mode `naive` to put a test requested in `invoke.user_notes` among the tests to write in `PLAN.md`.
 
 ## Boundaries
 

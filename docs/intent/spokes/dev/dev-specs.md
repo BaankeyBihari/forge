@@ -8,7 +8,7 @@ Every spec here describes what the `forge-dev` skill tells dev to do. Deferred (
 
 - [D] **SPOKE-DEV-MODE-001**: When dispatched with mode `stub`, the `forge-dev` skill shall tell dev to write the modules, exported types, and function signatures the test skeletons name, with bodies that raise the language's not-implemented error, and return `STUBS_COMMITTED`.
 - [D] **SPOKE-DEV-MODE-002**: When dispatched with mode `full`, the `forge-dev` skill shall tell dev to write production code for everything in scope, run the tests in scope, and return `IMPLEMENTATION_COMPLETE`.
-- [D] **SPOKE-DEV-MODE-003**: When dispatched with mode `repair`, the `forge-dev` skill shall tell dev to change production code as the `delta` or finding in `notes` says and return `REPAIR_COMMITTED`, or `ERROR` describing a test or contract that stands in the way.
+- [D] **SPOKE-DEV-MODE-003**: When dispatched with mode `repair`, the `forge-dev` skill shall tell dev to change production code as the `delta` or finding in `notes` says, and to apply the user's own text that may follow it after an approved council ruling or findings sign-off as what the user asks beyond the `delta` or finding, holding to it where the two conflict, and to return `REPAIR_COMMITTED`, or `ERROR` describing a test or contract that stands in the way.
 - [D] **SPOKE-DEV-MODE-004**: When dispatched with mode `full` while `lifecycle.spec_work` is `false`, the `forge-dev` skill shall tell dev to work from `task.md` and `shape.md` in `context_refs`, whatever spec call `shape.md` records, change the production paths of `assigned_scope`, and run the whole test suite in place of the tests in scope, so the change leaves the existing tests passing.
 
 ## Implementation
@@ -25,6 +25,8 @@ Every spec here describes what the `forge-dev` skill tells dev to do. Deferred (
 - [D] **SPOKE-DEV-ESC-002**: The `forge-dev` skill shall tell dev in mode `stub` or `full`, when tests and specs or two tests demand incompatible interfaces, to commit valid progress and return `CONTRACT_MISMATCH` with `escalation.details` naming both sides.
 - [D] **SPOKE-DEV-ESC-003**: The `forge-dev` skill shall tell dev to request approval with `HUMAN_CODE_CHANGE_REQUESTED` before changing a protected human-authored line, as the `forge-spoke` skill describes.
 - [D] **SPOKE-DEV-ESC-004**: When dispatched with mode `full` while `lifecycle.spec_work` is `false`, the `forge-dev` skill shall tell dev, when an existing test cannot pass with the change `shape.md` describes made correctly, to commit valid progress and return `TEST_CHANGE_REQUESTED` with `escalation.details` naming the test, what it asserts, and the change needed.
+- [D] **SPOKE-DEV-ESC-005**: When dispatched with mode `full`, whatever `lifecycle.spec_work` is, the `forge-dev` skill shall tell dev, when a test requested in `invoke.user_notes` does not exist and no approved council ruling set the request aside, to finish and commit the production code and return `TEST_CHANGE_REQUESTED` with `escalation.details` naming the missing test and what it should assert.
+- [D] **SPOKE-DEV-ESC-006**: When dispatched with mode `stub`, the `forge-dev` skill shall tell dev to leave a test requested in `invoke.user_notes` to QA's full pass and not to escalate it.
 
 ## Boundaries
 

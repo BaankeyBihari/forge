@@ -110,10 +110,10 @@ STUDY_FLOWS = ("idea", "triage")
 
 
 # @spec ROUTE-IDEA-007, ROUTE-IDEA-008, ROUTE-IDEA-013, ROUTE-IDEA-014, ROUTE-DRIFT-011
-def options_of(ctx, kind):
+def options_of(study, kind):
     """The answers a pause of this kind offers in this workstream's flow."""
     options = list(PAUSES[kind][0])
-    if ctx.study:
+    if study:
         if kind == "report_approval":
             options = ["approve", "revise", "replan"]
         elif kind == "council_signoff":
@@ -298,7 +298,8 @@ def dispatch(ctx, phase, opts):
 
     if opts.get("redispatch") and phase == ctx.prev_phase and ctx.lc.get("invoke"):
         # Same invocation as the outstanding dispatch, under a fresh ID and the current HEAD.
-        invoke = {**ctx.lc["invoke"], "dispatch_id": uuid.uuid4().hex, "base_sha": head}
+        invoke = {**ctx.lc["invoke"], "dispatch_id": uuid.uuid4().hex, "base_sha": head,
+                  "user_notes": list(ctx.lc.get("user_notes") or [])}
         kept = {k: v for k, v in (ctx.lc.get("dispatched") or {}).items() if k == "proposal_mtime_ns"}
         ctx.lc["dispatched"] = {"dispatch_id": invoke["dispatch_id"], "agent": agent, "mode": mode, "base_sha": head,
                                 **kept}
@@ -324,7 +325,8 @@ def dispatch(ctx, phase, opts):
     first = leading_refs(ctx, agent, phase)
     refs = first + [x for x in refs if x not in first]
     invoke = {"dispatch_id": uuid.uuid4().hex, "agent": agent, "mode": mode, "state_path": str(ctx.sp),
-              "base_sha": head, "assigned_scope": scope, "context_refs": refs, "notes": notes}
+              "base_sha": head, "assigned_scope": scope, "context_refs": refs, "notes": notes,
+              "user_notes": list(ctx.lc.get("user_notes") or [])}  # @spec ROUTE-NOTE-002, ROUTE-NOTE-003
     stage = stage_for(ctx, phase)
     if agent in BUILDERS:
         invoke["stage"] = stage
@@ -333,6 +335,7 @@ def dispatch(ctx, phase, opts):
         invoke["panel"] = PANELS[blocker["kind"]]
         invoke["context_refs"] = [str(ctx.sd / "council" / f"{blocker['id']}.json")] \
             + blocker.get("context_refs", []) + refs
+    invoke["context_refs"] = list(dict.fromkeys(invoke["context_refs"]))  # @spec ROUTE-REPEAT-003
     ctx.lc["dispatched"] = {"dispatch_id": invoke["dispatch_id"], "agent": agent, "mode": mode, "base_sha": head}
     if phase == "PROPOSE":
         ctx.lc["propose_context_refs"] = list(invoke["context_refs"])
@@ -342,6 +345,27 @@ def dispatch(ctx, phase, opts):
     if not ctx.anchors.get("last_known_head_sha"):
         ctx.anchors["last_known_head_sha"] = head
     return {"kind": "dispatched", "phase": phase, "invoke": invoke}
+
+
+# @spec ROUTE-REPEAT-001, ROUTE-DRIFT-012
+def carried(phase, opts):
+    """What of a dispatch's opts a repeat or a restore keeps; REPAIR takes notes and files from its queue."""
+    keys = ("mode", "agent_mode") if phase == "REPAIR" else ("notes", "context_refs", "mode", "agent_mode")
+    return {k: opts[k] for k in keys if k in opts}
+
+
+def invocation_opts(phase, invoke):
+    return carried(phase, {**invoke, "agent_mode": invoke.get("mode")})
+
+
+# @spec ROUTE-REPEAT-001, ROUTE-REPEAT-002, ROUTE-REPEAT-004, ROUTE-REPEAT-005
+def repeat(ctx, phase):
+    """Run phase again as the latest invocation ran it, under a new ID."""
+    invoke = ctx.lc.get("invoke")
+    # A stop can leave another phase's invocation behind (attempt_limit answered stop).
+    if invoke and invoke.get("agent") == agent_and_mode(ctx, phase, {})[0]:
+        return goto(phase, **invocation_opts(phase, invoke))
+    return goto(phase)
 
 
 # ------------------------------------------------------------------- blockers
@@ -398,7 +422,7 @@ def remove_blocker(ctx, blocker_id):
 
 # @spec ROUTE-BLK-009, ROUTE-BLK-010, ROUTE-BLK-011, ROUTE-BLK-012, ROUTE-BLK-017, ROUTE-BLK-019, ROUTE-BLK-020
 # @spec ROUTE-BLK-023, ROUTE-BLK-025, ROUTE-BLK-026
-def apply_ruling(ctx, blocker, ruling, option, approved_by):
+def apply_ruling(ctx, blocker, ruling, option, approved_by, notes=None):
     """Apply option ({route_to, delta}, labelled option["label"]) of blocker's ruling."""
     ctx.state["council_decisions"].append({"id": f"cd-{uuid.uuid4().hex[:8]}", "blocker_id": blocker["id"],
                                            "panel": ruling.get("panel"), "option": option.get("label"),
@@ -410,8 +434,8 @@ def apply_ruling(ctx, blocker, ruling, option, approved_by):
     delta, route = option.get("delta"), option.get("route_to") or []
     if kind == "CONCERNS":
         remove_blocker(ctx, blocker["id"])
-        return goto(blocker["phase"], context_refs=blocked + matrix, notes=join_notes(blocker.get("notes"), delta),
-                    user_caused=user_caused)
+        return goto(blocker["phase"], context_refs=blocked + matrix,
+                    notes=join_notes(blocker.get("notes"), delta, notes), user_caused=user_caused)
     if not route:
         remove_blocker(ctx, blocker["id"])
         if kind == "CI_FAILED":
@@ -419,11 +443,12 @@ def apply_ruling(ctx, blocker, ruling, option, approved_by):
         if kind in ("TEST_CHANGE_REQUESTED", "CONTRACT_MISMATCH"):
             if blocker["phase"] == "REPAIR":  # re-run the interrupted item; REPAIR reads the queue head's notes
                 head = ctx.lc["repair_queue"][0]
-                head["notes"] = "\n".join(n for n in (head.get("notes"), delta) if n)
+                head["notes"] = join_notes(head.get("notes"), delta, notes)
                 return goto("REPAIR", user_caused=user_caused)
-            return goto(blocker["phase"], notes=join_notes(blocker.get("notes"), delta), user_caused=user_caused)
+            return goto(blocker["phase"], notes=join_notes(blocker.get("notes"), delta, notes),
+                        user_caused=user_caused)
         return goto(ctx.lc["resume_phase"], user_caused=user_caused)
-    ctx.lc["repair_queue"] = [{"agent": a, "notes": delta, "context_refs": matrix + blocked,
+    ctx.lc["repair_queue"] = [{"agent": a, "notes": join_notes(delta, notes), "context_refs": matrix + blocked,
                                "blocker_id": blocker["id"]} for a in route] + ctx.lc.get("repair_queue", [])
     return goto("REPAIR", new_repair_item=True, user_caused=user_caused)
 
@@ -711,8 +736,10 @@ def apply_result(ctx, env):
         return report_done(ctx)
     if phase == "RECONCILE":
         record_scope(ctx, env)
-        target, ctx.lc["after_reconcile"] = ctx.lc.get("after_reconcile") or "VERIFY_FINAL", None
-        return goto(target)
+        target = ctx.lc.get("after_reconcile") or "VERIFY_FINAL"
+        opts = ctx.lc.get("after_reconcile_opts") or {}  # @spec ROUTE-DRIFT-013, ROUTE-DRIFT-016, ROUTE-DRIFT-017
+        ctx.lc["after_reconcile"] = ctx.lc["after_reconcile_opts"] = None
+        return goto(target, **opts)
     if status == "COUNCIL_RULING":
         blocker = ctx.state["blockers"][-1]
         blocker["ruling"] = env.get("ruling") or {}
@@ -816,6 +843,67 @@ def report_done(ctx):
 # --------------------------------------------------------------- user events
 
 
+def chosen_option(state, payload, label):
+    """(the pending council_signoff's blocker, its ruling, the option labelled label or None)."""
+    blocker = next((x for x in state.get("blockers") or [] if x.get("id") == payload.get("blocker_id")), {})
+    ruling = blocker.get("ruling") or {}
+    return blocker, ruling, next((o for o in ruling.get("options") or [] if o.get("label") == label), None)
+
+
+# @spec ROUTE-PAUSE-002, ROUTE-BUILD-044, ROUTE-SHAPE-009, ROUTE-SHAPE-010, ROUTE-NOTE-012
+def answer_problem(state, decision, option):
+    """What is wrong with this answer to the pending pause, notes aside, or None."""
+    awaiting = state["lifecycle"]["awaiting"]
+    kind, payload = awaiting["kind"], awaiting.get("payload") or {}
+    if decision not in options_of(state["identity"].get("flow") in STUDY_FLOWS, kind):
+        return f"{decision} is not an option of {kind}"
+    if kind == "publish_approval" and decision == "approve" and option not in ("push", "merge"):
+        return "approve needs option push or merge"
+    if kind == "publish_approval" and option == "push" and payload.get("no_origin"):
+        return "push needs an origin remote"
+    if kind == "plan_approval" and payload.get("shape") and decision == "approve":
+        if option not in (None, "spec", "skip"):
+            return f"{option} is not spec or skip"
+        problem = option == "skip" and scope_problem(state["scope_manifest"].get("assigned"),
+                                                     (state.get("config") or {}).get("test_patterns"))
+        if problem:
+            return f"spec work cannot be skipped: {problem}"
+    if kind == "council_signoff" and decision == "approve" and chosen_option(state, payload, option)[2] is None:
+        return f"{option} is not an option of the ruling"
+    return None
+
+
+# @spec ROUTE-NOTE-005, ROUTE-NOTE-006, ROUTE-NOTE-007, ROUTE-NOTE-008, ROUTE-NOTE-009, ROUTE-NOTE-010
+# @spec ROUTE-NOTE-013
+def notes_refusal(state, decision, option=None):
+    """The refusal message notes given with this answer to the pending pause would meet, or None."""
+    awaiting = state["lifecycle"].get("awaiting")
+    if not awaiting or answer_problem(state, decision, option):
+        return None
+    kind, payload = awaiting["kind"], awaiting.get("payload") or {}
+    plain = f"Nothing after this {kind} answer can act on notes: answer without notes."
+    if kind == "edit_window":
+        if payload.get("next") == "VERIFY_FINAL":
+            return "No agent that could act on notes runs next: make the edit, commit it, and continue without notes."
+    elif kind == "plan_approval":
+        if decision == "approve" and payload.get("set_plan_base") and not state["scope_manifest"].get("assigned"):
+            return "The plan assigns no paths, so neither QA nor dev runs: use revise to give these notes."
+    elif kind == "council_signoff":
+        if decision == "approve":
+            blocker, _, chosen = chosen_option(state, payload, option)
+            if blocker["kind"] in ("AUDIT_FAILED", "TESTS_FAILED", "CI_FAILED") and not chosen.get("route_to"):
+                return "This option runs no repair: use reject with the notes, or approve without them."
+    elif kind == "report_approval":
+        if decision in ("approve", "skip"):
+            return f"{decision} cannot carry notes: use revise, or answer without notes."
+    elif kind == "human_code_approval":
+        if decision == "approve" and "gate_findings" in payload:
+            return plain
+    elif kind != "findings_signoff":
+        return plain
+    return None
+
+
 # @spec ROUTE-PAUSE-002, ROUTE-BUILD-006, ROUTE-BUILD-022, ROUTE-BUILD-025, ROUTE-BLK-007, ROUTE-BLK-008
 # @spec ROUTE-HC-002, ROUTE-HC-003, ROUTE-DRIFT-006, ROUTE-LIMIT-005, ROUTE-DISP-008, ROUTE-BUILD-005
 # @spec ROUTE-BUILD-036, ROUTE-BUILD-037, ROUTE-BLK-022, ROUTE-SHAPE-011
@@ -825,32 +913,23 @@ def apply_user(ctx, event):
         return stop("EVENT_INVALID", "the event does not answer the pending pause", write=False)
     kind, payload = awaiting["kind"], awaiting.get("payload") or {}
     decision, notes, option = event.get("decision"), event.get("notes"), event.get("option")
-    if decision not in options_of(ctx, kind):
-        return stop("EVENT_INVALID", f"{decision} is not an option of {kind}", write=False)
-    if kind == "publish_approval" and decision == "approve" and option not in ("push", "merge"):
-        return stop("EVENT_INVALID", "approve needs option push or merge", write=False)
-    if kind == "publish_approval" and option == "push" and payload.get("no_origin"):  # @spec ROUTE-BUILD-044
-        return stop("EVENT_INVALID", "push needs an origin remote", write=False)
+    if not str(notes or "").strip():  # @spec ROUTE-NOTE-004
+        notes = None
+    problem = answer_problem(ctx.state, decision, option) or (notes and notes_refusal(ctx.state, decision, option))
+    if problem:  # @spec ROUTE-NOTE-011
+        return stop("EVENT_INVALID", problem, write=False)
     phase = ctx.lc["current_phase"]
+    if (kind == "plan_approval" and decision == "approve" or kind == "edit_window") and notes:
+        ctx.lc.setdefault("user_notes", []).append(  # @spec ROUTE-NOTE-001
+            {"awaiting": kind, "phase": phase, "text": notes})
     if kind == "plan_approval" and payload.get("shape") and decision == "approve":
-        # @spec ROUTE-SHAPE-009, ROUTE-SHAPE-010
-        if option not in (None, "spec", "skip"):
-            return stop("EVENT_INVALID", f"{option} is not spec or skip", write=False)
-        problem = option == "skip" and scope_problem(ctx.state["scope_manifest"].get("assigned"),
-                                                     ctx.config("test_patterns"))
-        if problem:
-            return stop("EVENT_INVALID", f"spec work cannot be skipped: {problem}", write=False)
         ctx.lc["awaiting"] = None
         return apply_spec_call(ctx, payload["spec_needed"] if option is None else option == "spec",
                                user_caused=True)
     if kind == "council_signoff" and decision == "approve":
-        blocker = next(b for b in ctx.state["blockers"] if b["id"] == payload["blocker_id"])
-        ruling = blocker.get("ruling") or {}
-        chosen = next((o for o in ruling.get("options") or [] if o.get("label") == option), None)
-        if chosen is None:
-            return stop("EVENT_INVALID", f"{option} is not an option of the ruling", write=False)
+        blocker, ruling, chosen = chosen_option(ctx.state, payload, option)
         ctx.lc["awaiting"] = None
-        return apply_ruling(ctx, blocker, ruling, chosen, "user")
+        return apply_ruling(ctx, blocker, ruling, chosen, "user", notes)
     if kind == "council_signoff" and decision == "leave_open":
         return leave_open(ctx, payload, notes)
     ctx.lc["awaiting"] = None
@@ -900,6 +979,10 @@ def apply_user(ctx, event):
     if kind == "council_signoff":  # reject; approve is applied above
         return goto("COUNCIL", notes=notes, **user)
     if kind == "findings_signoff":
+        blocker_id = ctx.lc["repair_queue"][0]["blocker_id"]
+        for item in ctx.lc["repair_queue"]:
+            if item["blocker_id"] == blocker_id:
+                item["notes"] = join_notes(item.get("notes"), notes)
         return goto("REPAIR", new_repair_item=True, **user)
     if kind == "human_code_approval" and "gate_findings" in payload:
         if decision == "reject":
@@ -919,7 +1002,9 @@ def apply_user(ctx, event):
                         "ranges": payload["ranges"], "base_sha": payload["base_sha"], "approved_by": "user"}
             ctx.state["approvals"].append(approval)
             added = f"Approved human-code change {approval['id']}"
-        new_notes = "\n".join(n for n in ((ctx.lc.get("invoke") or {}).get("notes"), added) if n)
+        # @spec ROUTE-HC-002
+        new_notes = join_notes((ctx.lc.get("invoke") or {}).get("notes"), added,
+                               notes if decision == "approve" else None) or ""
         if payload["phase"] == "REPAIR":
             ctx.lc["repair_queue"][0]["notes"] = new_notes  # the REPAIR dispatch reads the queue head's notes
         return goto(payload["phase"], notes=new_notes, context_refs=prior_refs, **user)
@@ -985,7 +1070,7 @@ def apply_event(ctx, event):
         queued = ctx.lc.pop("next_dispatch", None)
         if queued:  # what a pause answered by a mode switch leads to
             return goto(queued["phase"], **queued["opts"])
-        return goto(phase)
+        return repeat(ctx, phase)
     etype = event.get("type")
     if etype == "start":
         if ctx.lc["current_phase"] != "INIT":
@@ -1051,6 +1136,7 @@ def pause_from_awaiting(ctx, aw):
 
 
 # @spec ROUTE-DRIFT-001, ROUTE-DRIFT-002, ROUTE-DRIFT-004, ROUTE-DRIFT-007, ROUTE-DRIFT-009, ROUTE-DRIFT-010
+# @spec ROUTE-DRIFT-012, ROUTE-DRIFT-014, ROUTE-DRIFT-015
 def handle_drift(ctx, outcome):
     if outcome["kind"] not in ("dispatch", "close"):
         return outcome
@@ -1064,7 +1150,17 @@ def handle_drift(ctx, outcome):
     target = outcome.get("phase", "VERIFY_FINAL")
     if outcome["kind"] == "dispatch" and target in VERIFIER_PHASES:
         return outcome
-    ctx.lc["after_reconcile"] = "VERIFY_FINAL" if target in ("REPORT", "CI_WATCH") else target
+    opts = outcome.get("opts") or {}
+    if opts.get("redispatch") and target == ctx.prev_phase and ctx.lc.get("invoke"):
+        kept = invocation_opts(target, ctx.lc["invoke"])  # RECONCILE is about to replace the invocation
+    else:
+        kept = carried(target, opts)
+    if outcome["kind"] == "close" or target in ("REPORT", "CI_WATCH"):
+        if target == "REPORT" and kept.get("notes"):
+            ctx.lc.setdefault("user_notes", []).append(
+                {"awaiting": "report_approval", "phase": "REPORT", "text": kept["notes"]})
+        target, kept = "VERIFY_FINAL", None
+    ctx.lc["after_reconcile"], ctx.lc["after_reconcile_opts"] = target, kept
     return goto("RECONCILE")
 
 
@@ -1140,7 +1236,7 @@ def route(cwd, workstream, pid, session, event, dry_run=False):
         if not outcome["write"]:
             return decision
     elif kind in ("pause", "repause"):
-        options, default_q = options_of(ctx, outcome["awaiting"]), PAUSES[outcome["awaiting"]][1]
+        options, default_q = options_of(ctx.study, outcome["awaiting"]), PAUSES[outcome["awaiting"]][1]
         question = outcome.get("question") or default_q
         if kind == "pause":
             payload = {**outcome["payload"], "_question": question, "_context_refs": outcome["context_refs"]}

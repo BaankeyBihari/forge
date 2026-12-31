@@ -29,7 +29,7 @@ The optional event is one JSON object:
 |---|---|---|
 | `start` | The Hub begins routing a newly created workstream at `INIT` | None: the flow, issue, and pull request come from `identity` |
 | `result` | A dispatched spoke returned | The spoke's result envelope |
-| `user` | The user answered a pause | `awaiting` (the pause kind being answered), `decision`, optional `option`, optional `notes` |
+| `user` | The user answered a pause | `awaiting` (the pause kind being answered), `decision`, optional `option`, optional `notes` (*Notes with an Answer*) |
 | `mode` | The user switched the workstream's mode | `mode`, one of the six workstream modes |
 
 With no event, the router re-derives the decision from state: a pending pause is returned again, an outstanding dispatch returns the stored invocation envelope (`lifecycle.invoke`) unchanged except for `agent_prefix` and `dispatch_as`, which describe the current install and are read again, and drift or a dirty tree is handled as described below. At `INIT` a no-event call stops with `NOT_STARTED`, because only a `start` event begins routing; at `DONE` it returns `done`, or, when `lifecycle.promote` is set, the same `close` with `promote` again, since the state directory still existing means the promotion did not finish. This makes calling the router after a crash or on resume always safe.
@@ -74,7 +74,8 @@ Every decision also carries `phase` (the phase after the decision) and `summary`
 | `base_sha` | `HEAD` at dispatch; the value of the `Forge-Input-SHA` trailer |
 | `assigned_scope` | Repository path patterns, in the gate's glob syntax, the spoke works on: `scope_manifest.remaining` for qa and dev build phases, `scope_manifest.assigned` for the verifier |
 | `context_refs` | Files the spoke must read: the task description, specs, scout briefs, council rulings, review findings |
-| `notes` | User or council notes carried into this dispatch, if any |
+| `notes` | User or council notes carried into this dispatch alone, if any |
+| `user_notes` | The user's requests that stay with the workstream, oldest first, each `{awaiting, phase, text}`; `[]` when there are none (*Notes with an Answer*) |
 | `panel` | Council only: the persona names the council convenes for this blocker |
 
 The router reads `agent_prefix` from `forge_install.json` in its own directory, which only a plugin install writes; with no such file the prefix is `""`, and a file that does not parse as a JSON object with a string `agent_prefix` stops with `INSTALL_INVALID`. Every other field, `lifecycle.dispatched.agent` included, keeps the bare name.
@@ -99,7 +100,7 @@ The router reads `agent_prefix` from `forge_install.json` in its own directory, 
 
 ### Envelope validation
 
-A `user` event is accepted only when its `awaiting` matches the pending pause and its `decision` is one of that pause's options; otherwise the router returns `stop` with `EVENT_INVALID` and changes nothing.
+A `user` event is accepted only when its `awaiting` matches the pending pause and its `decision` is one of that pause's options, and it carries no notes that the answer refuses (*Notes with an Answer*); otherwise the router returns `stop` with `EVENT_INVALID` and changes nothing.
 
 A `mode` event is accepted in any phase but `DONE` when its `mode` is one of the six workstream modes; otherwise the router returns `stop` with `EVENT_INVALID` and changes nothing. Applying it sets `config.mode` (a no-op when it already holds that mode), answers any pacing pause the new mode lacks (*Modes*), and returns `mode_set` without handling drift, checking the tree, or dispatching: a switch can arrive while a subagent is still running, and the Hub routes again once nothing is outstanding. At `INIT` the Hub's next call carries the `start` event. In a `pr_review`, `idea`, or `triage` workstream the mode is stored but changes nothing, since those flows have no pacing pauses; a build workstream promoted from an idea or triage workstream starts in that stored mode.
 
@@ -127,10 +128,12 @@ The router owns these `lifecycle` fields:
 | `spec_work` | Build only: `true` or `false`, the spec call applied after shaping (*Shaping and Spec Work*), kept for the rest of the workstream; `null` before. Only `false` changes routing: `null` and a missing field route as spec work |
 | `next_dispatch` | `{phase, opts}` a mode switch's answer to a pending pause leads to, with the answer's notes and agent mode; the next call without an event dispatches it and clears the field |
 | `dispatched` | `{dispatch_id, agent, mode, base_sha}` while a spoke is out; `null` otherwise. A `PROPOSE` dispatch also carries `proposal_mtime_ns`, the `st_mtime_ns` of `proposal.md` in the workstream's state directory when the stored `PROPOSE` invocation was first dispatched, or `null` when that file was absent; other dispatches omit it |
-| `invoke` | The complete invocation envelope of the latest dispatch, so a re-derived dispatch carries the same notes and context files |
+| `invoke` | The complete invocation envelope of the latest dispatch, so a dispatch that is re-derived or repeated carries the same notes, context files, and agent mode |
+| `user_notes` | `[{awaiting, phase, text}]`: the user's requests that stay with the workstream, with the pause and phase each was given at. Entries are only appended; a missing field counts as empty (*Notes with an Answer*) |
 | `awaiting` | `{kind, payload}` while paused; `null` otherwise |
 | `resume_phase` | Phase to return to after a council or repair detour |
 | `after_reconcile` | Phase to return to after a drift-caused `RECONCILE`; `null` otherwise. Kept apart from `resume_phase` so drift during a council or repair detour does not lose where that detour returns |
+| `after_reconcile_opts` | What the dispatch `after_reconcile` stands for was to carry: its notes, context files, and agent mode. Set and cleared together with `after_reconcile` (*Repeated Dispatches*) |
 | `repair_queue` | Ordered `[{agent, notes, context_refs, blocker_id}]` of repair dispatches still to run; `blocker_id` names the blocker the repair resolves |
 | `attempts` | Dispatch count per phase since that phase was last entered |
 | `blocker_counts` | Blockers raised per kind over the workstream's life |
@@ -263,7 +266,7 @@ A row applies when the current phase and the accepted envelope status match. Pau
 | `CI_WATCH` | `CI_NONE` | Pause `ci_none`, giving the scout's reason in the question (*No CI verdict*, below) → `approve`: `close`; `wait`: re-dispatch `CI_WATCH` |
 | `REPORT` | `REPORT_DRAFTED` | Pause `report_approval`, with `report_input` (the draft) in `context_refs` → `approve`: re-dispatch reporter `send`; `revise`: re-dispatch reporter `draft` with `notes`; `skip`: as for `REPORT_SENT` |
 | `REPORT` | `REPORT_SENT` | `CI_WATCH` |
-| `RECONCILE` | `PASS` | Replace `scope_manifest.completed` and `remaining` with the envelope's scope; go to `after_reconcile` and clear it |
+| `RECONCILE` | `PASS` | Replace `scope_manifest.completed` and `remaining` with the envelope's scope; go to `after_reconcile` with `after_reconcile_opts`, and clear both |
 | `COUNCIL` | `COUNCIL_RULING` | See *Blockers and Council* |
 | `REPAIR` | `REPAIR_COMMITTED` | When the agent is `forge-spec-writer` and the envelope carries `scope.assigned`, replace `scope_manifest.assigned` with it and return through `POST_PLAN`. When the agent is `forge-planner` and the envelope carries `scope.assigned`, replace `scope_manifest.assigned` with it, keep in `completed` only patterns still assigned, put the rest in `remaining`, and keep `resume_phase`; accepted only in a build without spec work (`lifecycle.spec_work` `false`) and only when it is a scope dev can build (*Shaping and Spec Work*), otherwise `ENVELOPE_INVALID`. Pop the queue head; next queue item, or `resume_phase` when empty |
 | `QA_SKEL` / `QA_FULL` / `REPAIR` (qa) | `CONTRACT_MISMATCH` | Blocker `CONTRACT_MISMATCH` |
@@ -275,7 +278,7 @@ Every `forge-dev` dispatch — `DEV_STUB`, `DEV_FULL`, and every dev repair — 
 
 A `push` publish creates or updates the pull request before CI is watched, because many repositories run CI only on pull requests. Forge never merges into the base branch itself. The `merge` target only confirms the merge is possible and hands it to the user; once the branch is merged there is no remote branch for CI or a pull request, so the workstream closes. After a `MERGE_BLOCKED` stop, the user typically merges `main` into the branch; the next call sees that as drift and the branch goes back through verification and review before publishing again.
 
-Any agent may return `ERROR` with `escalation.details` when it cannot do its job at all (a tool is missing, authentication failed, the test runner cannot start). In every phase, `ERROR` stops with `AGENT_ERROR` and the details; state is unchanged apart from `last_agent` and `last_status`.
+Any agent may return `ERROR` with `escalation.details` when it cannot do its job at all (a tool is missing, authentication failed, the test runner cannot start). In every phase, `ERROR` stops with `AGENT_ERROR` and the details; the dispatch is no longer outstanding, and state is otherwise unchanged apart from `last_agent` and `last_status`. The next call without an event runs the phase again (*Repeated Dispatches*).
 
 ### Entry guards
 
@@ -358,25 +361,25 @@ A blocker status appends `{id, kind, agent, phase, details, context_refs, notes}
 | `CI_FAILED` | scout | `debugger`, `senior-dev` | Unless auto-resolve applies | Queue the ruling's `route_to` agents with its delta; resume `VERIFY_FINAL`. An empty `route_to` (a flaky failure) resolves the blocker and goes to `CI_WATCH` with mode `CI_RERUN`, which re-runs the failed jobs and watches again |
 | `CHANGES_REQUESTED` | reviewer | none | Only when a finding routes to the planner or the spec writer (pause `findings_signoff`) | Queue repairs for each `route_to` agent in arrow order (planner, spec writer, qa, dev); resume `VERIFY_FINAL` |
 
-**Auto-resolve applies** when the mode applies council rulings without asking (`delivery`) and the ruling's `requires_user` is `false`. Otherwise the router pauses `council_signoff`, presenting the ruling's options; `approve` (with the chosen `option`, which must be one of the ruling's option labels, otherwise `EVENT_INVALID`) records a `council_decisions` entry `{id, blocker_id, panel, option, approved_by: "user"}`, where `panel` is the ruling's `panel` (the personas actually convened) and applies the "after approval" column using that option's `route_to` and `delta`; auto-resolve applies the recommended option's and records the entry with `approved_by: "auto"`; `reject` with `notes` re-dispatches the council once with those notes.
+**Auto-resolve applies** when the mode applies council rulings without asking (`delivery`) and the ruling's `requires_user` is `false`. Otherwise the router pauses `council_signoff`, presenting the ruling's options; `approve` (with the chosen `option`, which must be one of the ruling's option labels, otherwise `EVENT_INVALID`) records a `council_decisions` entry `{id, blocker_id, panel, option, approved_by: "user"}`, where `panel` is the ruling's `panel` (the personas actually convened) and applies the "after approval" column using that option's `route_to` and `delta`, with any notes the user gave placed after the `delta` wherever it goes (*Notes with an Answer*); auto-resolve applies the recommended option's and records the entry with `approved_by: "auto"`; `reject` with `notes` re-dispatches the council once with those notes.
 
 Before dispatching the council, the router writes the blocker to `council/<blocker id>.json` in the workstream's state directory and puts that file first in `context_refs`, followed by the `context_refs` of the dispatch that raised the blocker. The returned ruling is stored on the blocker as `ruling`, so a `council_signoff` answered in a later session applies exactly the ruling the user was shown. A ruling for `AUDIT_FAILED` or `TESTS_FAILED` with an empty `route_to` needs no repair: the blocker is resolved and the failed phase runs again. The applied option's `route_to` limits which agents the queue may contain; a ruling whose top-level or option `route_to` names an agent outside `forge-planner`, `forge-spec-writer`, `forge-qa`, `forge-dev` is an envelope error.
 
-Whenever a ruling runs the blocked dispatch again — `SHAPE`, the planning phase, or `PROPOSE` after `CONCERNS` (approved or left open), or the blocked phase after an empty `route_to` for `TEST_CHANGE_REQUESTED` or `CONTRACT_MISMATCH` — its `notes` are the blocker's `notes` followed by the ruling's text, each on its own line and each left out when empty, and `null` when both are. What the user asked of the blocked dispatch therefore survives the fork, and the ruling's text reads as a change to it. An empty `delta` adds no line; the planner or spec writer then applies the chosen option as the matrix describes it (planner and spec writer designs, *After a council ruling*).
+Whenever a ruling runs the blocked dispatch again — `SHAPE`, the planning phase, or `PROPOSE` after `CONCERNS` (approved or left open), or the blocked phase after an empty `route_to` for `TEST_CHANGE_REQUESTED` or `CONTRACT_MISMATCH` — its `notes` are the blocker's `notes` followed by the ruling's text and then the user's notes given with the approval, each on its own line and each left out when empty, and `null` when all are. What the user asked of the blocked dispatch therefore survives the fork, and the ruling's text reads as a change to it. An empty `delta` adds no line; the planner or spec writer then applies the chosen option as the matrix describes it (planner and spec writer designs, *After a council ruling*).
 
-Resolving a blocker removes it from `blockers`. Each repair-queue item names its blocker in `blocker_id` and carries the applied option's `delta` as `notes` and the ruling's matrix followed by the blocked dispatch's `context_refs` as `context_refs`; a `forge-dev` item is dispatched with `plan_input` added (*Transition Table — Build Flow*), since a blocked verifier or reviewer dispatch never read it. When an item completes and no remaining item names the same blocker, that blocker is removed, so a blocker raised during a repair is removed when its own repairs finish, not with the outer one.
+Resolving a blocker removes it from `blockers`. Each repair-queue item names its blocker in `blocker_id` and carries the applied option's `delta`, followed by the user's notes given with the approval, as `notes` and the ruling's matrix followed by the blocked dispatch's `context_refs` as `context_refs`; a `forge-dev` item is dispatched with `plan_input` added (*Transition Table — Build Flow*), since a blocked verifier or reviewer dispatch never read it. When an item completes and no remaining item names the same blocker, that blocker is removed, so a blocker raised during a repair is removed when its own repairs finish, not with the outer one.
 
 `lifecycle.blocker_counts` counts blockers raised per kind over the workstream's life. Raising a fourth blocker of the same kind pauses `attempt_limit` instead of routing it, with the same `retry` (resets that kind's count) and `stop` options as the per-phase limit. This bounds loops that re-enter phases — review, repair, verify, review — which the per-phase count alone resets.
 
 ## Human-Code Approvals
 
-`HUMAN_CODE_CHANGE_REQUESTED` pauses `human_code_approval`, presenting the paths and line ranges from the escalation. `approve` appends `{id, agent, paths, ranges, base_sha, approved_by: "user"}` to `approvals`, with `base_sha` set to the escalating envelope's `head_sha` (the commit whose lines the user was shown), and re-dispatches the same phase with the approval ID appended to the replaced dispatch's `notes`; `reject` re-dispatches the same phase with the user's notes appended to the replaced dispatch's `notes`. In `REPAIR`, the replaced dispatch's notes are the queue item's, so its delta is kept either way. The gate component treats an approval as covering only the listed ranges as they stood at `base_sha`.
+`HUMAN_CODE_CHANGE_REQUESTED` pauses `human_code_approval`, presenting the paths and line ranges from the escalation. `approve` appends `{id, agent, paths, ranges, base_sha, approved_by: "user"}` to `approvals`, with `base_sha` set to the escalating envelope's `head_sha` (the commit whose lines the user was shown), and re-dispatches the same phase with the approval ID, then any notes the user gave, appended to the replaced dispatch's `notes`; `reject` re-dispatches the same phase with the user's notes appended to the replaced dispatch's `notes`. In `REPAIR`, the replaced dispatch's notes are the queue item's, so its delta is kept either way. The gate component treats an approval as covering only the listed ranges as they stood at `base_sha`.
 
 ## Drift and Dirty Trees
 
 On every call, after any event is applied, a workstream whose worktree is detached (`pr_review`, `idea`, or `triage`) stops with `WORKTREE_MOVED` on any drift, and steps 1, 2, 3, and 5 do not apply; nothing should commit there, so there is nothing to reconcile. The stop leaves state unchanged and repeats on every call until `HEAD` is back at `last_known_head_sha` (the user resets the worktree, for example `git checkout --detach <sha>`) or the user drops the workstream. In a build workstream:
 
-1. **Drift `ahead` with human commits, `behind`, or `diverged`:** set `verifier_pass_sha` and `reviewer_pass_sha` to `null`. If the next phase is already a verifier phase (`PRE_QA`, `PRE_DEV`, `POST_QA`, `VERIFY_FINAL`, `RECONCILE`), continue to it. Otherwise set `after_reconcile` to the next phase — or to `VERIFY_FINAL` when the next phase is `REPORT` or `CI_WATCH`, whose commits were never verified, reviewed, or pushed — and go to `RECONCILE`. In both cases set `last_known_head_sha = HEAD`.
+1. **Drift `ahead` with human commits, `behind`, or `diverged`:** set `verifier_pass_sha` and `reviewer_pass_sha` to `null`. If the next phase is already a verifier phase (`PRE_QA`, `PRE_DEV`, `POST_QA`, `VERIFY_FINAL`, `RECONCILE`), continue to it. Otherwise set `after_reconcile` to the next phase — or to `VERIFY_FINAL` when the next phase is `REPORT` or `CI_WATCH`, whose commits were never verified, reviewed, or pushed — save what that dispatch was to carry in `after_reconcile_opts` (*Repeated Dispatches*), and go to `RECONCILE`. In both cases set `last_known_head_sha = HEAD`.
 2. **Drift `ahead` with only Forge commits** from a dispatch whose envelope never arrived (the session ended while the spoke ran): treated as in step 1, so the verifier accounts for the work before the phase is retried.
 3. **Applied envelope from a committing agent:** set `last_known_head_sha = head_sha`. When the envelope's range also holds commits from someone else and the envelope leads to a pause, `last_known_head_sha` keeps its value from before the call, so those commits are still reported as drift when the pause is answered rather than absorbed into the anchor.
 4. **Outstanding dispatch on a dirty tree:** returning an outstanding dispatch again counts as dispatching, so a dirty tree pauses `dirty_tree` as in step 7. The changes may be the unfinished work of a spoke whose session ended, or the user's own edits; the question says so, because only the user can tell which, and a `checkpoint` records them as human-authored.
@@ -440,6 +443,46 @@ A dispatch of the same phase caused by a user answer (`revise`, `reject` of a hu
 
 When the workstream directory holds `task.md` (the user's task description, written by `new --task-file`), every `forge-planner` and `forge-spec-writer` dispatch, every `forge-reviewer` dispatch in `REVIEW_INTERNAL`, and every `RECON` dispatch in an idea or triage workstream lists it first in `context_refs`, once, so the planner shapes, the spec writer plans, the reviewer reviews, and the scout searches against the user's own words.
 
+## Notes with an Answer
+
+The user can add notes to any answer. Each answer either passes them to an agent that can act on them or refuses them; none drops them silently. Notes holding only whitespace count as no notes.
+
+| Pause and answer | Notes |
+|---|---|
+| `plan_approval` `approve` (shaping, a stage, or the finished plan); `edit_window` `continue` | Appended to `lifecycle.user_notes`, except where refused below |
+| `council_signoff` `approve` | Placed after the chosen option's `delta`, in every repair item the ruling queues or in the dispatch it runs again |
+| `findings_signoff` `approve` | Placed after the `notes` of every repair item the findings queued |
+| `human_code_approval` `approve`, raised by an agent | Placed after the approval ID |
+| `revise`, `replan`, `leave_open`, and every `reject` | As each is described where its pause is |
+| Every other answer | Refused |
+
+**The user's requests.** Notes given with an approval or at an edit pause ask for something from the rest of the build, and the next dispatch is often not the one they are for: a test requested after the skeletons is for `forge-qa` in `QA_FULL`, and `forge-dev` runs in between. The router cannot tell from free text which role a note is for, so every later dispatch of the workstream carries the whole list in `user_notes`, and each agent finds what falls to it (spokes design, *The user's requests*). Entries stay to the end of the workstream; where two conflict, the later one holds. A pause that a mode switch answers adds none.
+
+**Refused notes.** Notes are refused where no agent that could act on them follows the answer:
+
+| Answer | What the message tells the user to do |
+|---|---|
+| `edit_window` `continue` when the next phase is `VERIFY_FINAL` | Make the edit and commit it, then continue without notes |
+| `plan_approval` `approve` of the finished plan while `scope_manifest.assigned` is empty, so neither QA nor dev runs | Use `revise` |
+| `council_signoff` `approve` of an option with an empty `route_to` on `AUDIT_FAILED`, `TESTS_FAILED`, or `CI_FAILED` | Use `reject` with the notes, or approve without them |
+| `report_approval` `approve` or `skip` | Use `revise`; or answer without notes |
+| `human_code_approval` `approve` of gate findings; every answer to `publish_approval`, `manual_merge`, `ci_none`, `promotion`, `dirty_tree`, and `attempt_limit` | Answer without notes |
+
+One function decides from the state, the decision, and the option whether the answer refuses its notes, and returns the message. The router stops with `EVENT_INVALID` and that message in `detail`, changing nothing, so the pause stays. `forge_hub.py answer` calls the same function before it writes an event (Commander design, *Pauses*). An answer that is invalid for another reason, such as an unknown decision or option, is not judged here; the router reports it.
+
+## Repeated Dispatches
+
+A dispatch that has to run again carries the `notes`, `context_refs`, and agent mode of the one it stands in for, read from `lifecycle.invoke`. It is a new dispatch: it gets a new `dispatch_id`, and `base_sha`, `assigned_scope`, and `user_notes` come from the current state, since a failed agent may have committed progress. Two cases repeat a dispatch:
+
+- **A call with no event finds nothing outstanding**, and runs the current phase again: after `AGENT_ERROR`, or after another stop that leaves the phase in place, such as `MERGE_BLOCKED`. The same holds when drift is found while an agent is out, which ends that dispatch.
+- **Drift sends the workstream through `RECONCILE` first.** What the next dispatch was to carry is saved in `after_reconcile_opts` and given to it when `RECONCILE` passes, whether it came from a user's answer, a ruling, a mode switch, or a repeat. When the next dispatch would have been the stored invocation under a new ID (after a `dirty_tree` pause over an outstanding dispatch), the notes, context files, and mode of that invocation are what is saved, because dispatching `RECONCILE` replaces it. A planning dispatch that had not started, and whose mode no `revise` fixed, takes its mode from `config.mode` when it finally runs, so a mode the user switches to during `RECONCILE` holds for it.
+
+An agent mode is therefore kept where the phase alone does not give it: a failed reporter `send` runs again as `send`, a publisher `merge` as `merge`, a scout `CI_RERUN` as `CI_RERUN`, and a spec writer in the mode it had, as after `revise`. `context_refs` list each file once, although `COUNCIL` and `forge-dev` dispatches add files of their own that the stored list already holds. `REPAIR` takes its notes from the head of `repair_queue`, which keeps them until the repair completes. A repeat counts toward the attempt limit like any dispatch.
+
+`lifecycle.invoke` always belongs to the phase being repeated: `current_phase` moves without a dispatch only at a pause, and the answer to a pause brings its own notes and mode.
+
+When drift turns a `REPORT` or `CI_WATCH` target into `VERIFY_FINAL`, the dispatch it would have been is dropped, because the draft or the CI run describes commits that are no longer the end of the branch. Any `notes` a dropped `REPORT` dispatch held move to `lifecycle.user_notes`, with `awaiting` `report_approval` and `phase` `REPORT`, so the draft written after the new review follows them.
+
 ## Agent Modes
 
 | Agent | Modes |
@@ -491,6 +534,10 @@ When the workstream directory holds `task.md` (the user's task description, writ
 | Attempt limit | 3 automatic dispatches per phase, then ask; a dispatch caused by the user's answer restarts the count at `1` | Unbounded retries; a configurable limit; counting user-caused dispatches; not counting them without a reset | Bounds automatic loops with one rule. Counting the user's own re-dispatches would ask them to confirm an answer they just gave; restarting the count gives the new input a full set of retries. |
 | Drift during a pause | Handled when the pause is answered | Interrupt the pause | During an edit window, human commits are the expected outcome, not a surprise. |
 | Re-derived dispatch | Return the stored envelope (`lifecycle.invoke`) | Rebuild the envelope from state | Notes and context files come from the event that caused the dispatch (the user's notes, a council ruling); state alone cannot rebuild them. |
+| Notes given with an approval or at an edit pause | Kept in `lifecycle.user_notes` and carried by every later dispatch, in a field of its own | Deliver them to the next dispatch, or to the next builder, only; add them to `notes` | The next dispatch is often a verifier and the next builder often the wrong one, and only the agents can tell whom free text is for. `notes` is copied into blockers and joined again on each re-dispatch, so standing text there would be duplicated; the council reads `notes` as reasons for rejecting its ruling, and `forge_spoke.py commit` reads them as a revision. |
+| Notes no agent could act on | Refused with a message, by one function the router and `forge_hub.py answer` share | Accept them and warn; let only `answer` refuse | A warning after the pause is gone leaves the user nowhere to put the request. The router decides what follows an answer, so the rule lives beside that decision, and an event that did not come from `answer` meets it too. |
+| Dispatch repeated after an error or drift | A new invocation with the `notes`, `context_refs`, and agent mode of the one it stands in for | The stored invocation under a new ID; notes only | A failed agent may have committed progress, so the stored `base_sha` and scope can be stale. With the notes alone, a failed `send` would run as `draft` and a `merge` as `push`, which is not what the user approved. |
+| What drift saves | `after_reconcile_opts`, beside a plain phase name in `after_reconcile` | One field holding both | The verifier reads `after_reconcile` as a phase name to choose its `RECONCILE` criterion. |
 | Other commits inside an envelope that ends in a pause | The anchor keeps its value; the commits are handled as drift when the pause is answered | Advance the anchor to the envelope's `head_sha` | Advancing would absorb the other commits without reconciliation. |
 | Report handoff | The router passes the most recently applied envelope file to `REPORT` dispatches and the `report_approval` pause | A directory the reporter writes drafts to; the reporter drafts again before sending | The envelope files already persist; the user approves the exact text `send` submits, with no new write rule. |
 | Council option applied | The option the user chose, each option carrying its own `route_to` and `delta` | Always the recommended option's repair | A user who picks another option must get that option's repair. |

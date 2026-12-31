@@ -53,6 +53,13 @@ Write `PLAN.md` at the repository root, replacing any existing one, with: the go
 
 Change the plan as the findings in `notes` say, commit, and return `REPAIR_COMMITTED`. When the change alters which paths the plan touches, include the new `scope.assigned` (section 7). A fork found during a repair is returned as `ERROR` describing it, **not** `CONCERNS`.
 
+<!-- @spec SPOKE-SPEC-REQ-001, SPOKE-SPEC-REQ-002, SPOKE-SPEC-REQ-003 -->
+## 6a. The user's requests
+
+- In modes `strict` and `auto`, make the change a request in `invoke.user_notes` asks of the design, the specs, or the plan in the first dispatch that finds it not yet made, a repeat after an `ERROR` included, before that dispatch's own stage's work. Commit it with `--stage` naming the stage it belongs to.
+- A request for a test or production code goes in the plan where it needs a spec or widens the scope; otherwise leave it to QA and dev.
+- In mode `naive`, put a requested test among the tests to write in `PLAN.md`.
+
 <!-- @spec SPOKE-SPEC-SCOPE-001, SPOKE-SPEC-SCOPE-002 -->
 ## 7. Scope
 
@@ -69,15 +76,16 @@ In the `summary` of a `READY_FOR_QA` envelope, name with its path every edit to 
 
 In modes `strict`, `auto`, and `naive` (section 6 for `repair`), when a requirement has more than one plausible reading that the task, the shaping, the issue, and the repository do not settle, **do not pick one**. Commit the work finished before the fork, then return `CONCERNS` with each reading and its consequences in `escalation.details`.
 
-<!-- @spec SPOKE-SPEC-FORK-004, SPOKE-SPEC-FORK-005, SPOKE-SPEC-FORK-006, SPOKE-SPEC-FORK-007, SPOKE-SPEC-MODE-004 -->
+<!-- @spec SPOKE-SPEC-FORK-004, SPOKE-SPEC-FORK-005, SPOKE-SPEC-FORK-006, SPOKE-SPEC-FORK-007, SPOKE-SPEC-FORK-008, SPOKE-SPEC-MODE-004 -->
 ## 9. After a council ruling
 
 When re-dispatched in mode `strict`, `auto`, or `naive` after an approved council ruling:
 
 - The decision matrix is the last entry of `context_refs`; its file name, `council/<blocker id>-matrix-<timestamp>.md`, names the blocker whose `council_decisions` entry holds the approved option's label in `option`. Apply that option as the matrix describes it, reading the matrix for its reasons.
 - `notes` hold the blocked dispatch's `notes`, when it had any, followed by the approved option's `delta`, when the council gave one. Apply the `delta` as a change to the request those earlier `notes` make.
-- When the approved option's `delta` is empty, apply the option from the matrix alone, together with the blocked dispatch's `notes` when `notes` carry any.
-- In mode `repair` (section 6) after an approved ruling, the matrix is the `context_refs` entry under `council/`, and `notes` are the approved option's `delta` alone.
+- When the approved option's `delta` is empty, apply the option from the matrix alone, together with the blocked dispatch's `notes` and the user's text (below) when `notes` carry either.
+- In mode `repair` (section 6) after an approved ruling, the matrix is the `context_refs` entry under `council/`, and `notes` are the approved option's `delta`, possibly followed by the user's text.
+- After an approved council ruling or findings sign-off, mode `repair` included, `notes` may end with the user's own text. Apply it as what the user asks beyond the option or finding, and hold to it where the two conflict.
 
 In `auto`, go through every LID stage again in order: keep what still holds under the ruling and complete or change the rest, so a stage left half-done before the fork is finished and no stage is skipped.
 

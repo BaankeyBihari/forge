@@ -17,7 +17,7 @@ prefix: SPOKE-DEV
 | `full` | `DEV_FULL` | Production code for everything in scope, run against the tests in scope | `IMPLEMENTATION_COMPLETE` |
 | `repair` | `REPAIR` | Changes production code as the delta or finding in `notes` says | `REPAIR_COMMITTED` |
 
-`stub` and `full` may also return `TEST_CHANGE_REQUESTED` or `CONTRACT_MISMATCH`; every mode may return `HUMAN_CODE_CHANGE_REQUESTED`. A `repair` that finds a test or contract in its way returns `ERROR` describing it.
+`stub` and `full` may also return `TEST_CHANGE_REQUESTED` or `CONTRACT_MISMATCH`; every mode may return `HUMAN_CODE_CHANGE_REQUESTED`. A `repair` that finds a test or contract in its way returns `ERROR` describing it. After an approved ruling or findings sign-off, `notes` may end with the user's own text; dev applies it as what the user asks beyond the delta or finding, and it holds where the two conflict.
 
 **Tests in scope** are the test files matching `assigned_scope` and the tests citing a workstream spec whose behavior the plan places in those patterns.
 
@@ -29,11 +29,15 @@ prefix: SPOKE-DEV
 - `full` runs the tests in scope before returning `IMPLEMENTATION_COMPLETE`. When some still fail and dev finds no test at fault, it returns `IMPLEMENTATION_COMPLETE` anyway with the failing tests and what it tried in the summary; the verifier then raises `TESTS_FAILED` and the council's debugger panel takes it. Failures outside scope are named in the summary too.
 - Partial human implementations are kept verbatim; dev completes around them.
 
+### Requested tests
+
+Dev cannot write a test the user asked for (spokes design, *The user's requests*). In `stub` QA's full pass is still to come, so dev leaves the request to it. In `full` no QA phase follows, so dev finishes the production code and returns `TEST_CHANGE_REQUESTED` naming the missing test, which reaches `forge-qa` through the council; the phase then runs again with the test in place.
+
 ### Escalations
 
 | Status | When | Before returning |
 |---|---|---|
-| `TEST_CHANGE_REQUESTED` | A test asserts something the specs do not require, or contradicts them; in a build without spec work, an existing test cannot pass with the change `shape.md` describes made correctly | Commit valid progress; `escalation.details` names the test, what it asserts, and the change needed |
+| `TEST_CHANGE_REQUESTED` | A test asserts something the specs do not require, or contradicts them; in a build without spec work, an existing test cannot pass with the change `shape.md` describes made correctly; or, in `full`, the user asked for a test in `user_notes` that does not exist | Commit valid progress; `escalation.details` names the test, what it asserts, and the change needed |
 | `CONTRACT_MISMATCH` | The tests and the specs, or two tests, demand incompatible interfaces | Commit valid progress; `details` names both sides |
 | `HUMAN_CODE_CHANGE_REQUESTED` | The change needs protected human-authored lines | Commit valid progress; list paths and ranges |
 

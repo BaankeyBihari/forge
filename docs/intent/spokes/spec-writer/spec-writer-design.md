@@ -15,7 +15,7 @@ Bootstrapping linked-intent development in a repository that has none is not par
 
 ## Inputs
 
-The invocation's `context_refs` carry `task.md` first when the workstream has one, the workstream's `scout/` directory when the workstream came from an issue, `shape.md`, and the council's decision matrix after `CONCERNS`. `notes` holds the user's text after `revise`, the blocked dispatch's `notes` followed by the chosen council option's `delta` after `CONCERNS`, or the review findings or council delta in `repair`.
+The invocation's `context_refs` carry `task.md` first when the workstream has one, the workstream's `scout/` directory when the workstream came from an issue, `shape.md`, and the council's decision matrix after `CONCERNS`. `notes` holds the user's text after `revise`, the blocked dispatch's `notes` followed by the chosen council option's `delta` after `CONCERNS`, or the review findings or council delta in `repair`. After an approved ruling or findings sign-off, `repair` included, the user's own text may follow; it is what the user asks beyond the option or finding, and it holds where the two conflict. `user_notes` holds the requests the user gave with an approval (spokes design, *The user's requests*).
 
 `shape.md` is the starting point, not a constraint the specs must keep: the spec writer may refine the approach and the expected paths as the design work shows, and its `READY_FOR_QA` scope replaces the shaping's. The spec call `shape.md` records is the planner's; the user may have reversed it at the shaping approval, so a dispatched spec writer does the spec work whatever `shape.md` says.
 
@@ -53,6 +53,8 @@ The `READY_FOR_QA` summary names, with its path, every edit to a test or product
 ### Revisions and repairs
 
 After `revise`, the same phase runs again with the user's notes; the spec writer changes what the notes ask for and commits it under the stage each change belongs to.
+
+A request in `user_notes` that concerns the design, specs, or plan is handled the same way in the first dispatch that finds it not yet done: one given while approving stage 2 may ask for a change to the LLD, which the stage 3 dispatch makes and commits as `LID-S2` before its own stage's work. A request for a test or for code is covered in the plan where it needs a spec or widens the scope, and otherwise left to QA and dev. In `naive` its test goes among the plan's tests to write.
 
 A `repair` changes the specs or the plan as `notes` say. One that changes which paths the plan touches returns the new `scope.assigned` with `REPAIR_COMMITTED`; the router then sends the workstream back through plan verification, so new areas reach QA and dev.
 

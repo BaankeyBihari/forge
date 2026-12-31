@@ -51,15 +51,16 @@ In mode `shape`, when a requirement has more than one plausible reading that the
 
 Apply the shaping fixes in `notes` by rewriting `shape.md` whole, commit nothing, and return `REPAIR_COMMITTED`. When the repair changes the expected paths **and `lifecycle.spec_work` is `false`**, include `scope.assigned`: non-empty, production paths only. Never include it otherwise. A fork found during a repair is returned as `ERROR` describing it, **not** `CONCERNS`.
 
-<!-- @spec SPOKE-PLAN-FORK-004, SPOKE-PLAN-FORK-005, SPOKE-PLAN-FORK-006, SPOKE-PLAN-FORK-007 -->
+<!-- @spec SPOKE-PLAN-FORK-004, SPOKE-PLAN-FORK-005, SPOKE-PLAN-FORK-006, SPOKE-PLAN-FORK-007, SPOKE-PLAN-FORK-009 -->
 ## 6. After a council ruling
 
 When re-dispatched in mode `shape` or `propose` after an approved council ruling:
 
 - The decision matrix is the last entry of `context_refs`; its file name, `council/<blocker id>-matrix-<timestamp>.md`, names the blocker whose `council_decisions` entry holds the approved option's label in `option`. Apply that option as the matrix describes it, reading the matrix for its reasons.
 - `notes` hold the blocked dispatch's `notes`, when it had any, followed by the approved option's `delta`, when the council gave one. Apply the `delta` as a change to the request those earlier `notes` make.
-- When the approved option's `delta` is empty, apply the option from the matrix alone, together with the blocked dispatch's `notes` when `notes` carry any.
-- In mode `repair` (section 5) after an approved ruling, the matrix is the `context_refs` entry under `council/`, and `notes` are the approved option's `delta` alone.
+- When the approved option's `delta` is empty, apply the option from the matrix alone, together with the blocked dispatch's `notes` and the user's text (below) when `notes` carry either.
+- In mode `repair` (section 5) after an approved ruling, the matrix is the `context_refs` entry under `council/`, and `notes` are the approved option's `delta`, possibly followed by the user's text.
+- After an approved council ruling or findings sign-off, mode `repair` included, `notes` may end with the user's own text. Apply it as what the user asks beyond the option or finding, and hold to it where the two conflict.
 
 <!-- @spec SPOKE-PLAN-PROP-022, SPOKE-PLAN-PROP-001, SPOKE-PLAN-PROP-002, SPOKE-PLAN-PROP-003, SPOKE-PLAN-PROP-004, SPOKE-PLAN-PROP-005, SPOKE-PLAN-PROP-006, SPOKE-PLAN-PROP-007, SPOKE-PLAN-PROP-008, SPOKE-PLAN-PROP-009, SPOKE-PLAN-PROP-010, SPOKE-PLAN-PROP-011, SPOKE-PLAN-PROP-012, SPOKE-PLAN-PROP-013, SPOKE-PLAN-PROP-014, SPOKE-PLAN-PROP-015, SPOKE-PLAN-PROP-016, SPOKE-PLAN-PROP-018, SPOKE-PLAN-PROP-019, SPOKE-PLAN-PROP-020, SPOKE-PLAN-PROP-021 -->
 ## 7. Mode `propose`: a proposal

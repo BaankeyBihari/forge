@@ -751,3 +751,36 @@ def test_kill_switch_outside_git_exits_1(tmp_path, sub):
     res = hub(sub, cwd=outside)
     assert res.returncode == 1 and res.stderr
     assert not stop_file(outside).exists()
+
+
+# @spec CMD-ANS-001
+def test_answer_omits_a_blank_notes_file(workstream, tmp_path):
+    set_awaiting(workstream)
+    notes = tmp_path / "notes.txt"
+    notes.write_text("  \n\t\n")
+    out = ok(answer(workstream, "--decision", "approve", "--notes-file", notes))
+    assert json.loads(Path(out["event_path"]).read_text()) == {"type": "user", "awaiting": "plan_approval",
+                                                               "decision": "approve"}
+
+
+# @spec CMD-ANS-004
+def test_answer_with_refused_notes_returns_notes_refused_and_writes_nothing(workstream, tmp_path):
+    set_awaiting(workstream, "publish_approval")
+    notes = tmp_path / "notes.txt"
+    notes.write_text("also update the changelog")
+    before = workstream["state_path"].read_bytes()
+    out = ok(answer(workstream, "--decision", "approve", "--option", "push", "--notes-file", notes), "NOTES_REFUSED")
+    assert "without notes" in out["detail"]
+    assert workstream["state_path"].read_bytes() == before
+    assert not list(envelopes(workstream).glob("answer-*"))
+
+
+# @spec CMD-ANS-005
+@pytest.mark.parametrize("choice", [["--decision", "maybe"], ["--decision", "approve", "--option", "nowhere"]])
+def test_answer_with_notes_and_invalid_choice_writes_the_event_for_the_router(workstream, tmp_path, choice):
+    set_awaiting(workstream, "publish_approval")
+    notes = tmp_path / "notes.txt"
+    notes.write_text("some notes")
+    out = ok(answer(workstream, *choice, "--notes-file", notes))
+    event = json.loads(Path(out["event_path"]).read_text())
+    assert event["decision"] == choice[1] and event["notes"] == "some notes"

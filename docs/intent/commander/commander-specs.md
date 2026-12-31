@@ -68,9 +68,11 @@ Specs in the sections from *Identity* onward describe the Commander skill's proc
 
 ## Answer events
 
-- [x] **CMD-ANS-001**: When `answer` runs while `lifecycle.awaiting` is set, `forge_hub.py` shall write `{"type": "user", "awaiting": <lifecycle.awaiting.kind>, "decision": <--decision>}`, plus `option` when `--option` is given and `notes` (the file's text) when `--notes-file` is given, to `envelopes/answer-<YYYYMMDDTHHMMSSZ>.event.json`, and return `status` `OK` with its absolute path in `event_path`.
+- [x] **CMD-ANS-001**: When `answer` runs while `lifecycle.awaiting` is set and CMD-ANS-004 does not apply, `forge_hub.py` shall write `{"type": "user", "awaiting": <lifecycle.awaiting.kind>, "decision": <--decision>}`, plus `option` when `--option` is given and `notes` (the file's text) when `--notes-file` is given and the file holds a character other than whitespace, to `envelopes/answer-<YYYYMMDDTHHMMSSZ>.event.json`, and return `status` `OK` with its absolute path in `event_path`.
 - [x] **CMD-ANS-002**: If `answer` runs while `lifecycle.awaiting` is `null`, then `forge_hub.py` shall return `status` `NOT_PAUSED` and write nothing.
 - [x] **CMD-ANS-003**: If `answer`'s `--notes-file` cannot be read, then `forge_hub.py` shall exit `2` with a message on stderr and write nothing.
+- [x] **CMD-ANS-004**: If `answer` is given a `--notes-file` holding a character other than whitespace and the router's function of ROUTE-NOTE-013 returns a refusal message for the decision and option, then `forge_hub.py` shall return `status` `NOTES_REFUSED` with that message in `detail` and write nothing.
+- [x] **CMD-ANS-005**: When `answer` is given notes with a decision or option that is not valid for the pending pause, `forge_hub.py` shall write the event per CMD-ANS-001 and leave the refusal to the router.
 
 ## Mode events
 
@@ -177,6 +179,9 @@ Specs in the sections from *Identity* onward describe the Commander skill's proc
 - [D] **CMD-PAUSE-017**: When presenting a `plan_approval` whose payload has `shape` `true`, the Commander shall show `shape.md` from the pause's `context_refs` with the payload's `spec_needed` and `spec_reason`, and offer three choices: approve the call, sending `approve` with `option` `spec` when `spec_needed` is `true` and `skip` when it is `false`; approve with the call reversed, sending `approve` with the other `option`; and `revise`.
 - [D] **CMD-PAUSE-018**: When presenting a `plan_approval` whose payload has `shape` `true` and a `skip_refused` that is not `null`, the Commander shall show that reason and offer only two of the choices of CMD-PAUSE-017: `approve` with `option` `spec`, and `revise`.
 - [D] **CMD-PAUSE-007**: When the user answers `revise` to `plan_approval` or `report_approval`, `replan` to `report_approval`, or `reject` to `human_code_approval` or `council_signoff`, the Commander shall ask for notes before routing the answer.
+- [D] **CMD-PAUSE-019**: When the user asks an agent for something along with an answer at any pause, the Commander shall pass the request, in the user's own words, as that answer's notes, at an `edit_window` taking as notes everything the message asks for beyond saying the work is done.
+- [D] **CMD-PAUSE-020**: When `forge_hub.py answer` returns `NOTES_REFUSED`, the Commander shall show the `detail` and ask the pause's question again, and send the answer without the notes only when the user says so.
+- [D] **CMD-PAUSE-021**: When the user asks an agent for something while no pending pause can carry it, the Commander shall say that the request has not been passed on and give it as notes with the next answer that can carry it.
 - [D] **CMD-PAUSE-013**: When presenting `report_approval`, the Commander shall show the drafted text from the `report` of the envelope in the pause's `context_refs` whole: `title` and `body` for an issue, the target `issue` and `body` for a comment, and the pull request or review fields otherwise.
 - [D] **CMD-PAUSE-014**: When presenting `report_approval` in an idea or triage workstream, the Commander shall offer `approve` (send the draft), `revise` (the reporter rewords the draft), and `replan` (the planner reworks the proposal, then a new draft follows).
 - [D] **CMD-PAUSE-015**: When presenting `promotion`, the Commander shall show the pause's question, which names `lifecycle.report_url`, as the issue filed or the comment posted and offer `promote` (close the study and start a build workstream for the issue with the proposal as its task) and `close`.
@@ -212,3 +217,4 @@ Specs in the sections from *Identity* onward describe the Commander skill's proc
 - [D] **CMD-MEM-002**: After routing a user answer that carried notes, rejected a ruling, or held a publish, the Commander shall write a `hub` entry anchored to `HEAD` after the answer was applied, with `stage` set to the phase the router returned.
 - [D] **CMD-MEM-003**: When the user tells the Commander to stop mid-workstream, the Commander shall write a `hub` entry recording where the workstream stands.
 - [D] **CMD-MEM-004**: After the user approves a council ruling, or states an invariant every agent must respect, the Commander shall write a `shared` entry recording it.
+- [D] **CMD-MEM-005**: The Commander shall never write a request for work by an agent to `shared` memory.

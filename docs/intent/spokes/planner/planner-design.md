@@ -15,7 +15,7 @@ The planner cannot talk to the user. The shaping approval (`plan_approval` at sh
 
 ## Inputs
 
-The invocation's `context_refs` carry `task.md` first when the workstream has one, the scout's directory when the workstream came from an issue, `shape.md` in every build dispatch after the first shaping, and the council's decision matrix after `CONCERNS`. `notes` holds the user's text after `revise`, the blocked dispatch's `notes` followed by the chosen council option's `delta` after `CONCERNS`, or the shaping fixes in `repair`. The inputs of mode `propose` are listed under *Proposal*.
+The invocation's `context_refs` carry `task.md` first when the workstream has one, the scout's directory when the workstream came from an issue, `shape.md` in every build dispatch after the first shaping, and the council's decision matrix after `CONCERNS`. `notes` holds the user's text after `revise`, the blocked dispatch's `notes` followed by the chosen council option's `delta` after `CONCERNS`, or the shaping fixes in `repair`. After an approved ruling or findings sign-off, `repair` included, the user's own text may follow; it is what the user asks beyond the option or finding, and it holds where the two conflict. The inputs of mode `propose` are listed under *Proposal*.
 
 ## Modes
 
