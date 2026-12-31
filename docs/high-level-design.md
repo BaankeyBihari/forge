@@ -20,7 +20,7 @@ The **Hub** is the `/forge` skill (the Commander) running in the user's main Cla
 | `forge-spec-writer` | Spec work, when the shaping calls for it: design and specs (LID stages 1–4), or a `PLAN.md` for non-LID repos | `docs/**`, `PLAN.md` |
 | `forge-qa` | Tests (skeletons, full tests, contract repairs) | Test paths; spec markers, set by script |
 | `forge-dev` | Production code (stubs, full implementation) | Production paths; spec markers, set by script; never tests |
-| `forge-verifier` | Mechanical gate: trailers, boundaries, test run, arrow audit, scope delta | Nothing in the repo |
+| `forge-verifier` | Mechanical gate: trailers, boundaries, test run, arrow audit, scope delta; and whether the user's requests were carried out | Nothing in the repo |
 | `forge-reviewer` | Qualitative review, internal or of an external PR | Nothing in the repo |
 | `forge-scout` | Read-only recon through the tracker: issues and related issues, PR diffs and threads, CI checks and logs | Its own cache in workstream state |
 | `forge-publisher` | Push the branch, or confirm a local merge into `main` is possible and hand it to the user, behind the publish gate | Remote branch (push only) |
@@ -51,13 +51,24 @@ Every commit a spoke makes carries `Forge-Agent`, `Forge-Stage`, `Forge-Mode`, a
 
 A line is **human-authored** when `git blame` attributes its current content to a commit without a `Forge-Agent` trailer. Uncommitted changes are turned into such a commit (a `wip(user):` checkpoint, on the user's choice) before any mutating spoke runs, so they fall under the same rule. A spoke that needs to modify or delete human-authored lines stops and returns a request instead; the change proceeds only after the user approves it, and the approval is recorded in workstream state. `verify_gate.py` enforces the rule after the fact over each spoke's commits, so attribution is computed from git, never judged by an agent.
 
+### The user's requests
+
+The user can add notes to an answer at a pause: a test to add, a constraint to keep, a reason for sending work back. The router passes them on in the invocation it writes for each dispatch, the only place an agent takes work from:
+
+- Notes that send work back, or that come with a decision on a blocker, go with the work that answer starts.
+- Notes given while approving the shaping, a planning stage, or the finished plan, or while continuing from an edit pause, become the **user's requests**. They stay with the workstream to its end and go to every later dispatch; where two conflict, the later one holds.
+
+Notes are never dropped silently. When no agent that could act on them would follow an answer, the answer is refused with a message saying what to do instead, and the pause stays. A dispatch that runs again, after an agent's error or after drift, carries the notes, context files, and agent mode of the one it replaces.
+
+Each agent carries out the requests that fall to its role, within its write boundary, and says in its summary which it did and which it did not, with the reason. The verifier checks the requests due by its phase and fails work that leaves one out, whatever reason the agent gave; the user then decides through the council, and a request that an approved ruling sets aside counts as settled.
+
 ### Workstream state outside the repo
 
 Each workstream runs in its own git worktree, which Forge creates under the harness's worktree root (`.claude/worktrees/` for Claude Code), on a new branch from the default branch or — for stacked work, and only after the user confirms — from another branch. Its state lives under `~/.forge/state/<org>/<repo>/<workstream>/`: `state.json`, a lock file, scout and council caches, and partitioned episodic memory. Nothing Forge writes for orchestration lands in the repo. On closeout the Hub archives or deletes the workstream directory.
 
 ### Forge memory
 
-The `forge-memory` skill loads and saves each agent's episodic notes (decisions, dead ends, tooling quirks), each anchored to a commit SHA. The Hub owns `memory/hub/` and is the only writer of `memory/shared/`; each spoke reads `memory/shared/` and reads and writes only its own partition. Forge memory is self-contained: it neither reads nor writes any other memory tool's store, and a user who wants to keep something beyond the workstream records it with their own tools.
+The `forge-memory` skill loads and saves each agent's episodic notes (decisions, dead ends, tooling quirks), each anchored to a commit SHA. The Hub owns `memory/hub/` and is the only writer of `memory/shared/`; each spoke reads `memory/shared/` and reads and writes only its own partition. Entries are background for the agent that loads them, never work to do: a request from the user travels in the invocation. Forge memory is self-contained: it neither reads nor writes any other memory tool's store, and a user who wants to keep something beyond the workstream records it with their own tools.
 
 ### Listing and resuming
 
@@ -97,6 +108,7 @@ Read access goes to the scout, write access to the reporter. An adapter's MCP to
 - No agent commit modifies a test file unless the agent is `forge-qa`, and no agent commit modifies human-authored lines without a recorded approval; `verify_gate.py` detects any violation.
 - Publishing is impossible unless the verifier and reviewer both passed the exact current HEAD on a clean tree.
 - Any workstream can be resumed in a fresh session from its state alone, with the resume brief correct about phase, progress, and next step.
+- Every note the user gives with an answer either reaches an agent that can act on it or is refused with a message.
 - Workstream state never leaks into the repo or into another workstream.
 - An idea or triage workstream changes nothing in the repository; its only outward action is the issue or comment the user approved.
 - Scripts, spoke skills, Council, `forge-spoke`, and `forge-memory` live in `reference/` with no Claude-specific content, so another CLI can adopt them with its own adapter.
@@ -240,13 +252,15 @@ The installer reads `rev` and compares each pinned Claude Code plugin against th
 | Spec work runs only when the repository enforces it or the change needs it, decided by the router from the detected repository kind and the planner's call, which the user can reverse at shaping approval, though never to skip spec work for a change that expects test or plan paths | Spec work for every change (LID stages or a `PLAN.md` always); a script heuristic such as files touched; the user choosing at workstream start | Small changes otherwise pay the full planning cost. Whether a change needs specs is a judgment about the code, so the planner makes it, after reading the code and before the user has to; showing the call with its reason at shaping approval catches a planner that under-calls. A file-count heuristic misjudges small behavior changes and large mechanical ones; asking at start asks before anyone has read the code. |
 | Shaping and spec work are separate agents: `forge-planner` shapes the change and makes the spec call, `forge-spec-writer` writes the specs | One planner agent, with a shape mode beside its LID and naive modes | Shaping a goal — reading the code, choosing an approach, judging whether specs are needed — and hardening it into specs are different jobs with different inputs and write boundaries; one agent per job keeps each skill and boundary to its own work, leaves the planner nothing to write in the repository, and lets the install choose each agent's model separately. |
 | A build without spec work writes no new tests and runs Dev full against the existing suite | QA writes tests anyway; Dev writes tests alongside the code | Keeps the rule that only `forge-qa` modifies tests while sparing a trivial change the QA pass. A change that needs new tests is not trivial and gets spec work. |
+| The user's requests go to every later dispatch until the workstream ends | Only to the next agent that builds something; the router or the Hub picks the agent; through shared memory entries | The next agent is often the wrong one: a test requested after the skeletons is for QA's full pass, but dev's stubs come first. The router cannot tell from free text whom a request is for, and the agents can. A memory entry is background among other background, so an agent can read a request there and pass over it. |
+| The verifier judges whether the user's requests were carried out, and an agent's reason for leaving one undone does not pass it | A required line in the agent's summary, checked by a script; accepting a stated reason | A script can check that a line exists, not that a free-text request was met. Setting a request aside is the user's decision, so it goes to them instead of being settled between two agents. |
 | Each agent's model is set at install, from a named preset or a file | Fixed aliases in each profile; the router picks a model per dispatch | An agent profile's `model:` overrides the session's model, so the install decides what each agent runs on, and the user trades cost against quality per install. Routing and Council stay free of model choice. |
 
 ## Success Metrics
 
 - The pytest suite covers every row of the routing table, every role × path combination in the guard, the publish gate, drift detection (fast-forward, rewind, dirty tree), SSH and HTTPS remotes, linked worktrees, and per-line human-code attribution — and passes.
 - A full workstream can be run in the vendored sandbox from `/forge` to publish without manual state edits.
-- **Falsification signals:** a spoke's result is accepted although its guard never ran; an agent commit lands that edits a test from `forge-dev`, or modifies human-authored lines without a recorded approval, and `verify_gate.py` passes it; a publish succeeds with `HEAD` differing from either pass SHA; a resume brief names the wrong phase or next step; spec work is skipped outside `delivery` without the user having approved the planner's call; any file under `~/.forge/` appears in the repo; an idea or triage workstream makes a commit, or files or posts anything the user did not approve.
+- **Falsification signals:** a spoke's result is accepted although its guard never ran; an agent commit lands that edits a test from `forge-dev`, or modifies human-authored lines without a recorded approval, and `verify_gate.py` passes it; a publish succeeds with `HEAD` differing from either pass SHA; a resume brief names the wrong phase or next step; spec work is skipped outside `delivery` without the user having approved the planner's call; a note the user gave is neither in a later invocation nor refused; the verifier passes work that leaves out one of the user's requests with no approved ruling setting it aside; any file under `~/.forge/` appears in the repo; an idea or triage workstream makes a commit, or files or posts anything the user did not approve.
 
 ## References
 
