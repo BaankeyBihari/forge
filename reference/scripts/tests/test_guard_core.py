@@ -1526,3 +1526,10 @@ def test_unclear_comment_in_a_double_bracket_pattern_raises(ctx):
         "[[ a =~ (b)\n]]; git push",
         "[[ a =~\nx(a#b) ]]; git push",  # the # starts no word
     ])
+
+
+# @spec GUARD-CMD-041
+def test_hash_after_an_escaped_paren_in_a_double_bracket_pattern_starts_no_comment(ctx):
+    assert_allowed(ctx, ["[[ -n x &&\na =~ (x\\)#) ]]; ls"])
+    assert_blocked(ctx, ["[[ -n x &&\na =~ (x\\)#) ]]; git push"])
+    assert_value_error(ctx, ["[[ -n x &&\na =~ ((x\\\\)#) ]]; ls"])  # the backslash is escaped, not the )
