@@ -8,7 +8,7 @@ Every spec here describes what the `forge-qa` skill tells QA to do. Deferred (`[
 
 - [D] **SPOKE-QA-MODE-001**: When dispatched with mode `skeleton`, the `forge-qa` skill shall tell QA to write one placeholder test per behavior in scope — named, annotated with its `@spec` ID in a LID repository or naming its `PLAN.md` test item otherwise, marked skipped or to-do in the test framework's own way, and without assertions — and return `SKELETON_COMMITTED`.
 - [D] **SPOKE-QA-MODE-002**: When dispatched with mode `full`, the `forge-qa` skill shall tell QA to write executable tests for every behavior in scope, filling existing placeholders in place, and return `TESTS_COMMITTED`.
-- [D] **SPOKE-QA-MODE-003**: When dispatched with mode `repair`, the `forge-qa` skill shall tell QA to change exactly what the `delta` or finding in `notes` names and return `REPAIR_COMMITTED`.
+- [D] **SPOKE-QA-MODE-003**: When dispatched with mode `repair`, the `forge-qa` skill shall tell QA to change exactly what the `delta` or finding in `notes` names, and to apply the user's own text that may follow it after an approved council ruling or findings sign-off as what the user asks beyond the `delta` or finding, holding to it where the two conflict, and to return `REPAIR_COMMITTED`.
 - [D] **SPOKE-QA-MODE-004**: When dispatched with mode `skeleton`, the `forge-qa` skill shall tell QA to write a placeholder also for each test requested in `invoke.user_notes`, except one settled per SPOKE-PROTO-SKILL-011, named for what the user asked.
 
 ## Full tests

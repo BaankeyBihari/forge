@@ -17,7 +17,7 @@ prefix: SPOKE-DEV
 | `full` | `DEV_FULL` | Production code for everything in scope, run against the tests in scope | `IMPLEMENTATION_COMPLETE` |
 | `repair` | `REPAIR` | Changes production code as the delta or finding in `notes` says | `REPAIR_COMMITTED` |
 
-`stub` and `full` may also return `TEST_CHANGE_REQUESTED` or `CONTRACT_MISMATCH`; every mode may return `HUMAN_CODE_CHANGE_REQUESTED`. A `repair` that finds a test or contract in its way returns `ERROR` describing it.
+`stub` and `full` may also return `TEST_CHANGE_REQUESTED` or `CONTRACT_MISMATCH`; every mode may return `HUMAN_CODE_CHANGE_REQUESTED`. A `repair` that finds a test or contract in its way returns `ERROR` describing it. After an approved ruling or findings sign-off, `notes` may end with the user's own text; dev applies it as what the user asks beyond the delta or finding, and it holds where the two conflict.
 
 **Tests in scope** are the test files matching `assigned_scope` and the tests citing a workstream spec whose behavior the plan places in those patterns.
 

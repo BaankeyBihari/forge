@@ -8,7 +8,7 @@ Every spec here describes what the `forge-dev` skill tells dev to do. Deferred (
 
 - [D] **SPOKE-DEV-MODE-001**: When dispatched with mode `stub`, the `forge-dev` skill shall tell dev to write the modules, exported types, and function signatures the test skeletons name, with bodies that raise the language's not-implemented error, and return `STUBS_COMMITTED`.
 - [D] **SPOKE-DEV-MODE-002**: When dispatched with mode `full`, the `forge-dev` skill shall tell dev to write production code for everything in scope, run the tests in scope, and return `IMPLEMENTATION_COMPLETE`.
-- [D] **SPOKE-DEV-MODE-003**: When dispatched with mode `repair`, the `forge-dev` skill shall tell dev to change production code as the `delta` or finding in `notes` says and return `REPAIR_COMMITTED`, or `ERROR` describing a test or contract that stands in the way.
+- [D] **SPOKE-DEV-MODE-003**: When dispatched with mode `repair`, the `forge-dev` skill shall tell dev to change production code as the `delta` or finding in `notes` says, and to apply the user's own text that may follow it after an approved council ruling or findings sign-off as what the user asks beyond the `delta` or finding, holding to it where the two conflict, and to return `REPAIR_COMMITTED`, or `ERROR` describing a test or contract that stands in the way.
 - [D] **SPOKE-DEV-MODE-004**: When dispatched with mode `full` while `lifecycle.spec_work` is `false`, the `forge-dev` skill shall tell dev to work from `task.md` and `shape.md` in `context_refs`, whatever spec call `shape.md` records, change the production paths of `assigned_scope`, and run the whole test suite in place of the tests in scope, so the change leaves the existing tests passing.
 
 ## Implementation

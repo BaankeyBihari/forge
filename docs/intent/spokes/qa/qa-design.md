@@ -30,7 +30,7 @@ When existing tests already cover everything in scope, requested tests included,
 
 ### Repairs
 
-A repair changes exactly what its delta names. When the delta would change a human-authored test, QA asks for approval first (`HUMAN_CODE_CHANGE_REQUESTED`), as for any human-authored line.
+A repair changes exactly what its delta or finding, and any text the user added, name. After an approved ruling or findings sign-off, `notes` may end with the user's own text; QA applies it as what the user asks beyond the delta or finding, and it holds where the two conflict. When the delta would change a human-authored test, QA asks for approval first (`HUMAN_CODE_CHANGE_REQUESTED`), as for any human-authored line.
 
 ## Decisions & Alternatives
 
