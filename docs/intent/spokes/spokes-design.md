@@ -37,7 +37,7 @@ Two tenets shape every spoke:
 1. The Hub starts `forge-<role>` with the dispatch ID, `state_path`, and the envelope path (Commander design, *Dispatch*).
 2. The spoke runs `forge_spoke.py invocation`, which prints `lifecycle.invoke` and the whole `state.json` after checking that the dispatch ID is still outstanding. Spokes read state only this way and never write it.
 3. It loads its memory with `forge_memory.py load` (forge-memory design).
-4. It reads every file in `context_refs`, works on `assigned_scope`, and, if it commits, commits only with `forge_spoke.py commit`.
+4. It reads every file in `context_refs`, works on `assigned_scope` and on the user's requests that fall to it (*The user's requests*), and, if it commits, commits only with `forge_spoke.py commit`.
 5. If it has a memory partition, it saves at most one memory entry.
 6. It writes the judgment part of its result envelope to `envelopes/<dispatch_id>.json` with its file-write tool, then runs `forge_spoke.py finish`, which fills in the computed fields and checks the result. It fixes what `finish` reports and runs it again until it passes.
 7. It ends its turn with a one-paragraph reply for the Hub. The reply carries no data the router needs.
@@ -53,6 +53,18 @@ The guard (guard design) confines every spoke's file writes and shell commands; 
 Before changing an existing file, `forge-qa` and `forge-dev` run `verify_gate.py human-lines --agent <self>` on it. When the change needs protected human-authored lines, the spoke does not make it: it commits any valid progress, runs `human-lines` again at that `HEAD`, and returns `HUMAN_CODE_CHANGE_REQUESTED` with the paths and line ranges as they stand at its own final `HEAD`, which is the `head_sha` the approval is recorded against. After the user approves, the same phase is dispatched again with the approval ID in `notes`, and `human-lines` no longer reports the approved lines. After the user rejects, the phase is dispatched again with the user's notes; when the work cannot be done without those lines, the spoke returns `ERROR` saying so, and the workstream stops for the user.
 
 The spec writer needs no such check: its commits are exempt from the human-code rule (gates design). The planner commits nothing.
+
+### The user's requests
+
+`invoke.user_notes` lists what the user asked for with an approval or at an edit pause (router design, *Notes with an Answer*). Every dispatch carries the whole list, because only the agents can tell whom each request is for. In every mode but `repair`, whose work is exactly its `notes`, a spoke:
+
+- carries out each request that names its role, or that its role and mode are the ones to do, within its write boundary, even when the request lies outside `assigned_scope`;
+- leaves a request that is another role's, or a later mode's, to that dispatch;
+- follows the later entry where two conflict;
+- treats a request as settled, and leaves it undone, when an approved council ruling set it aside (council design, *The ruling*);
+- says in its `summary`, for each request that falls to it, that it is done, or that it is not and why.
+
+A request gives no right to cross a boundary: one that needs human-authored lines or another role's files goes through the same escalation as any other work. The summary line is for the user and no script reads it. Whether a request was met is the verifier's judgment (verifier design, *The user's requests*).
 
 ### Test commands
 
@@ -91,6 +103,7 @@ The profile's body is short: "You are `forge-<role>`. Follow the `forge-spoke` s
 | Read-only spokes get the Write tool | Yes, confined by the guard | No Write tool for verifier, reviewer, scout, publisher, reporter | They must write their envelope file and memory entry; the guard already limits writes to exactly those places. |
 | Models | `opus` for shaping, spec writing, review, and council personas; `sonnet` for building, verifying, and the council orchestrator; `haiku` for scout, publisher, reporter | One model for all; per-workstream model config | Matches the reasoning each role needs to its cost; aliases track current models (HLD). A config knob is added when a user needs one. |
 | Test command | `config.test_command`, else discovered and remembered | Always discovered; always configured | Most repositories reveal their test command; a fixed value overrides discovery when it guesses wrong. |
+| Which spoke acts on a request | Each spoke judges it from the text, its role, and its mode, and reports what it did | The router or the Hub addresses each request to a role; a required envelope field per request | Free text rarely names a role, and an address chosen wrongly hides the request from the agent it is for. A field shows only that a line was written, not that the request was met, which the verifier checks from the repository. |
 
 ## Open Questions & Future Decisions
 

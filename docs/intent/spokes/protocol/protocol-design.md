@@ -26,7 +26,7 @@ A missing or unparsable `state.json` returns `STATE_INVALID` with a `detail`. Gi
 
 ### `invocation`
 
-Returns `{"status": "OK", "invoke": <lifecycle.invoke>, "phase": <lifecycle.current_phase>, "state": <the whole state.json>}`. The spoke reads its mode, stage, scope, context files, and notes from `invoke`, and identity, anchors, scope manifest, approvals, and council decisions from `state`.
+Returns `{"status": "OK", "invoke": <lifecycle.invoke>, "phase": <lifecycle.current_phase>, "state": <the whole state.json>}`. The spoke reads its mode, stage, scope, context files, notes, and the user's requests (`user_notes`) from `invoke`, and identity, anchors, scope manifest, approvals, and council decisions from `state`.
 
 ### `commit`
 
@@ -45,13 +45,13 @@ Commits what the spoke has staged, with the Forge trailers appended to the messa
 | `NOT_A_BUILDER` | `invoke.agent` is not `forge-spec-writer`, `forge-qa`, or `forge-dev`; nothing is committed |
 | `NOTHING_STAGED` | The index matches `HEAD` |
 | `BOUNDARY_VIOLATION` | A staged path is outside the agent's write boundary (gates design, *Write boundaries*); `paths` lists them and nothing is committed |
-| `STAGE_INVALID` | `--stage` was given by an agent other than the spec writer in `auto` mode or in a `strict` revision, or names a stage other than `LID-S1`–`LID-S4` |
+| `STAGE_INVALID` | `--stage` was given by an agent other than the spec writer in `auto` mode or in a `strict` dispatch with `notes` or `user_notes`, or names a stage other than `LID-S1`–`LID-S4` |
 
 **Spec markers.** In a repository whose `config.repo_mode` is `LID`, a `commit` for a `forge-qa` or `forge-dev` dispatch in mode `full` or `repair` also brings the workstream's spec markers in line with the evidence. After the `NOTHING_STAGED` and boundary checks pass, it computes, against the commit being made (`HEAD` plus the staged changes, never unstaged edits), every workstream spec as `lid_check.py` defines it (verifier design) that is not marked `D` and has no `DUPLICATE_ID` finding. Each such spec whose line is `[ ]` and that has both a test citation and a code tag becomes `[x]`; each whose line is `[x]` and that lacks either becomes `[ ]`. Each change is made to the spec's line, found by its ID, in both the staged copy and the worktree copy of the file, so unstaged edits elsewhere in the file survive; the staged copy goes into the same commit. When the worktree copy no longer has a line with that ID, only the staged copy changes, so the unstaged deletion survives too. `COMMITTED` then also carries `marked` and `unmarked`, the IDs changed each way (empty lists when none). If the commit itself fails after markers were changed, the spec files are restored to their staged state before `commit` returns, so a failed `commit` leaves the worktree as it found it. `skeleton` and `stub` commits change no markers: placeholders and stubs carry `@spec` tags before the behavior exists. A spec file staged by the agent itself is still a boundary violation; only `commit`'s own marker changes are allowed (gates design, *Write boundaries*).
 
 Because the markers follow tests and tags, a spec can show `[x]` before its tests pass; the suite run at `VERIFY_FINAL` is what holds the behavior, and the markers are correct once it passes.
 
-`--stage` exists for the spec writer in `auto` mode, which completes several LID stages in one dispatch and labels each stage's commit with that stage, and for a `strict` revision (a spec-writer dispatch whose `invoke.notes` is not `null`), whose changes may belong to stages before the current one. The boundary check uses the same path classes as the gate, so a commit `commit` accepts is one the gate's boundary check accepts.
+`--stage` exists for the spec writer in `auto` mode, which completes several LID stages in one dispatch and labels each stage's commit with that stage, and for a `strict` dispatch whose changes may belong to stages before the current one: a revision (`invoke.notes` is not `null`), or one that carries the user's requests (`invoke.user_notes` is not empty), since a note given while approving one stage may ask for a change to that stage's document. The boundary check uses the same path classes as the gate, so a commit `commit` accepts is one the gate's boundary check accepts.
 
 ### `finish`
 
@@ -113,6 +113,7 @@ Facts for the verifier's scope judgment, from `scope_manifest.assigned` and git:
 Preloaded into every spoke, it carries the procedure of the spokes design's *A Dispatch, End to End*, in that order, and these rules:
 
 - Read the invocation with `invocation` before anything else; on `NOT_DISPATCHED`, end the turn saying the dispatch was replaced.
+- Carry out the user's requests in `user_notes` that fall to the role, and account for each in the summary (spokes design, *The user's requests*).
 - Commit only through `commit`, staging with `git add` first. Never pass trailers by hand.
 - Write the envelope's judgment fields with the file-write tool, then run `finish` until `FINISHED`.
 - Reply to the Hub with one paragraph; put nothing the router needs in the reply.
@@ -128,7 +129,7 @@ Preloaded into every spoke, it carries the procedure of the spokes design's *A D
 | Early checks | `finish` reuses the router's status tables and adds field-shape checks | No early check; a separate copy of the rules | A spoke that learns of a problem before returning fixes it in the same dispatch; importing the router's tables keeps one source of truth. |
 | Stale dispatches | Every dispatch-scoped command refuses a dispatch ID that is not outstanding | Let the router reject the envelope later | A replaced spoke would otherwise commit work the new dispatch duplicates. |
 | Scope facts | `scope` reports files and commits per pattern; the verifier judges | The script decides completeness | Whether a human commit finished a pattern or only started it is judgment; which commits touched it is a fact. |
-| Stage labels in a `strict` revision | `--stage` allowed when the spec-writer dispatch carries `notes` | Every commit takes the phase's stage | A revision can change work from an earlier stage; labelling it with the current stage mislabels that commit's stage. |
+| Stage labels in `strict` | `--stage` allowed when the spec-writer dispatch carries `notes` or `user_notes` | Every commit takes the phase's stage | A revision or a request can change work from an earlier stage; labelling it with the current stage mislabels that commit's stage. |
 
 ## References
 

@@ -11,6 +11,8 @@ A spoke starts every dispatch with no memory of earlier dispatches, and the Hub 
 
 Memory is scoped to one workstream and disposed of with it. It neither reads nor writes any other memory tool's store, and it never promotes notes beyond the workstream.
 
+**Background, not work.** An entry tells an agent what was decided, tried, or found; it never asks for anything. What the user wants an agent to do travels in the invocation, as `notes` or `user_notes` (router design, *Notes with an Answer*), where every agent looks for its work and the verifier checks that it was done. An agent that finds a request in an entry does not carry it out, and names it in its envelope's summary as found and not carried out, so the user can give it with an answer.
+
 Two parts:
 
 - **`forge_memory.py load`** (in `reference/scripts/`, Python standard library only) reads the notes an agent may see and marks the ones that describe code no longer in the branch. Reading is mechanical, so a script does it.
@@ -120,7 +122,7 @@ The Hub loads `hub` and `shared` when it resumes a workstream. It writes a `hub`
 - after routing a user answer that carried reasoning (notes, a rejected ruling, a held publish), anchored to `HEAD` after the answer was applied and staged with the phase the router returned;
 - when the user declines to continue a resumed workstream or tells the Hub to stop, recording where the workstream stands.
 
-A session that ends without another turn — a closed terminal — writes nothing. The Hub writes a `shared` entry after the user approves a council ruling, and when the user states an invariant every agent must respect.
+A session that ends without another turn — a closed terminal — writes nothing. The Hub writes a `shared` entry after the user approves a council ruling, and when the user states an invariant every agent must respect. An invariant is a fact that holds for the whole workstream, such as "the public API stays as it is"; a request for work, such as "add a test for the empty case", is never written to `shared`. The Hub sends it with an answer instead (Commander design, *Pauses*).
 
 ## Disposal
 
@@ -137,6 +139,7 @@ Memory goes with the workstream directory when `resolve_state.py close` archives
 | Historical test | `stale_shas` or not an ancestor of `HEAD` | `stale_shas` only; rewrite `stale: true` into the files | `stale_shas` records only commits the recorded anchor reached; the ancestry check covers every rewrite. Computing at load keeps one writer per file. |
 | Read access | Restricted only by what `load` returns | Guard blocks reads of other partitions | Reading cannot damage anything; blocking reads would need the guard to inspect every read and shell command for paths. |
 | Entry size | 1600 bytes per file, 20 entries per partition per load | No limits | Keeps every load to a few thousand tokens for the life of a workstream. |
+| Requests in memory | Never; entries are background, and an agent reports a request it finds in one | Let `shared` entries carry instructions to a named role | An instruction among background entries is easily read and passed over, and nothing checks that it was followed. The invocation is the one place work comes from. |
 | Publisher, reporter, council | Load `shared`, no partition | A partition each; no memory at all | Invariants the user states apply to the pull request and rulings too; their single-action dispatches have nothing to carry forward themselves. |
 
 ## Open Questions & Future Decisions
