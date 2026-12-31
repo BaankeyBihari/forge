@@ -61,7 +61,7 @@ The spec writer needs no such check: its commits are exempt from the human-code 
 - carries out each request that names its role, or that its role and mode are the ones to do, within its write boundary, even when the request lies outside `assigned_scope`;
 - leaves a request that is another role's, or a later mode's, to that dispatch;
 - follows the later entry where two conflict;
-- treats a request as settled, and leaves it undone, when an approved council ruling set it aside (council design, *The ruling*);
+- treats a request as settled, and leaves it undone, when an approved council ruling set it aside (council design, *The ruling*), unless the user asked for it again in a later entry;
 - says in its `summary`, for each request that falls to it, that it is done, or that it is not and why.
 
 A request gives no right to cross a boundary: one that needs human-authored lines or another role's files goes through the same escalation as any other work. The summary line is for the user and no script reads it. Whether a request was met is the verifier's judgment (verifier design, *The user's requests*).

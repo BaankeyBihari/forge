@@ -54,7 +54,7 @@ The `READY_FOR_QA` summary names, with its path, every edit to a test or product
 
 After `revise`, the same phase runs again with the user's notes; the spec writer changes what the notes ask for and commits it under the stage each change belongs to.
 
-A request in `user_notes` that concerns the design, specs, or plan is handled the same way in the dispatch that receives it: one given while approving stage 2 may ask for a change to the LLD, which the stage 3 dispatch makes and commits as `LID-S2` before its own stage's work. A request for a test or for code is covered in the plan where it needs a spec or widens the scope, and otherwise left to QA and dev. In `naive` its test goes among the plan's tests to write.
+A request in `user_notes` that concerns the design, specs, or plan is handled the same way in the first dispatch that finds it not yet done: one given while approving stage 2 may ask for a change to the LLD, which the stage 3 dispatch makes and commits as `LID-S2` before its own stage's work. A request for a test or for code is covered in the plan where it needs a spec or widens the scope, and otherwise left to QA and dev. In `naive` its test goes among the plan's tests to write.
 
 A `repair` changes the specs or the plan as `notes` say. One that changes which paths the plan touches returns the new `scope.assigned` with `REPAIR_COMMITTED`; the router then sends the workstream back through plan verification, so new areas reach QA and dev.
 

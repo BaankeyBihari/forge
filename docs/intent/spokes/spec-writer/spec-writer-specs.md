@@ -44,7 +44,7 @@ Every spec here describes what the `forge-spec-writer` skill tells the spec writ
 
 ## The user's requests
 
-- [D] **SPOKE-SPEC-REQ-001**: The `forge-spec-writer` skill shall tell the spec writer in modes `strict` and `auto` to make the change a request in `invoke.user_notes` asks of the design, the specs, or the plan in the dispatch that first receives it, before that dispatch's own stage's work, and to commit it with `--stage` naming the stage it belongs to.
+- [D] **SPOKE-SPEC-REQ-001**: The `forge-spec-writer` skill shall tell the spec writer in modes `strict` and `auto` to make the change a request in `invoke.user_notes` asks of the design, the specs, or the plan in the first dispatch that finds the change not yet made, a repeat after an `ERROR` included, before that dispatch's own stage's work, and to commit it with `--stage` naming the stage it belongs to.
 - [D] **SPOKE-SPEC-REQ-002**: The `forge-spec-writer` skill shall tell the spec writer to cover a request in `invoke.user_notes` for a test or for production code in the plan where it needs a spec or widens the scope, and otherwise to leave it to QA and dev.
 - [D] **SPOKE-SPEC-REQ-003**: The `forge-spec-writer` skill shall tell the spec writer in mode `naive` to put a test requested in `invoke.user_notes` among the tests to write in `PLAN.md`.
 

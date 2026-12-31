@@ -21,7 +21,7 @@ Every spec here describes what the `forge-council` skill and its persona charter
 - [D] **SPOKE-COUNCIL-RULE-003**: The `forge-council` skill shall tell the council, for `TEST_CHANGE_REQUESTED` and `CONTRACT_MISMATCH`, to route each option to the side it finds at fault: `forge-qa` for a test, `forge-dev` for code, `forge-spec-writer` for a spec.
 - [D] **SPOKE-COUNCIL-RULE-004**: The `forge-council` skill shall tell the council to set `requires_user` to `true` for `CONCERNS`, when any option changes specs or a public interface, when any option sets aside a request in `invoke.user_notes`, or when the personas disagree on the recommendation, and to `false` otherwise.
 - [D] **SPOKE-COUNCIL-RULE-005**: The `forge-council` skill shall tell the council that a dispatch a ruling runs again receives the blocker file's `notes` followed by the chosen option's `delta`, and to state in each option's `delta` only what changes, without repeating those `notes`.
-- [D] **SPOKE-COUNCIL-RULE-006**: The `forge-council` skill shall tell the council, for an `AUDIT_FAILED` raised for a request in `invoke.user_notes` that is not met, to offer options that do the work and, where dropping the request is reasonable, one that sets it aside, with an empty `route_to` when nothing else needs changing.
+- [D] **SPOKE-COUNCIL-RULE-006**: The `forge-council` skill shall tell the council, for an `AUDIT_FAILED`, `TESTS_FAILED`, or `TEST_CHANGE_REQUESTED` raised for a request in `invoke.user_notes` that is not met, to offer options that do the work and, where dropping the request is reasonable, one that sets it aside, with an empty `route_to` when nothing else needs changing.
 
 ## Personas
 
