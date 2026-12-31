@@ -41,7 +41,6 @@ PIECE = re.compile(r"(&>>\||&>>|&>\||&>|>>\||>>&|>>|>&\||>&|>\||<<<|<<|<>|<&|<(?
 # `2>` and `{fd}>`: the descriptor belongs to the redirect when it is its whole word.
 DESCRIPTOR = re.compile(r"(?:^|(?<=[\s;&|()<>]))(?<!\\[ \t])(?:\d+|\{[A-Za-z_]\w*\})(?=[<>])")
 WORD_END = " \t\n;&|()<>"  # ends a word, for finding `[[`, `]]`, and pattern operators
-PATTERN_CLOSED = re.compile(r"\).*(?<![^\s;&|()<>])\]\](?![^\s;&|()<>])")  # a `)`, then a word `]]`
 # The escapes of $'...' that bash and zsh read alike.
 ESCAPE = re.compile(r"""\\(?:([abeEfnrtv\\'"?])|([0-7]{1,3})|x([0-9A-Fa-f]{1,2})|u([0-9A-Fa-f]{1,4})"""
                     r"""|U([0-9A-Fa-f]{1,8}))""")
@@ -277,8 +276,8 @@ def _scan(command):
     A here-document inside a quoted `$(...)` has its body passed over as text.
     """
     out, spans = [], []
-    # open constructs as [closer, kind, pending here-documents, body start, opened in a [[ ]]
-    # pattern, expansion start or None]; kind is the closer for quotes, ${ and $[, else "sub" $(,
+    # open constructs as [closer, kind, pending here-documents, body start, expansion start or
+    # None]; kind is the closer for quotes, ${ and $[, else "sub" $(,
     # "paren" (, "proc" <( >( =(, "arith" ((, or "ext" @( and every other ( of a pattern
     stack = []
     # last unquoted, unescaped character; "w" inside a word; "" at the start; "))" after a `)`
@@ -286,10 +285,10 @@ def _scan(command):
     prev = ""
     cased = False  # a bracket other than a plain (...) that held `case` has closed
     word_at = at = 0
-    cond = None  # where the open [[ is
+    cond = False  # inside a [[ ]]
     cond_depth = 0  # open brackets at the [[
     operator = False  # the next word is a pattern
-    pattern = None  # [open brackets at its start, its start, holds a substitution]
+    pattern = None  # (open brackets at its start, its start)
     i, n = 0, len(command)
     while i < n:
         prev_at, at = at, i
@@ -309,16 +308,16 @@ def _scan(command):
             word = command[word_at:at].replace("\\\n", "")
             word_at = i
             if not pattern or len(stack) <= pattern[0]:  # words inside a pattern's brackets change nothing
-                if word == "[[" and cond is None:
-                    cond, cond_depth = at, len(stack)
+                if word == "[[" and not cond:
+                    cond, cond_depth = True, len(stack)
                 elif word == "]]" and len(stack) <= cond_depth:
-                    cond, operator, pattern = None, False, None
-                elif word in ("=~", "==", "=", "!=") and cond is not None:
+                    cond, operator, pattern = False, False, None
+                elif word in ("=~", "==", "=", "!=") and cond:
                     operator = True
                 if pattern and c in " \t\n":
                     pattern = None
         if operator and c not in " \t\n#" and not command.startswith("\\\n", at):
-            operator, pattern = False, [len(stack), at, False]
+            operator, pattern = False, (len(stack), at)
         if c == "\\" and i < n:
             if command[i] != "\n":
                 out.append(c + command[i].translate(HIDE))
@@ -328,13 +327,11 @@ def _scan(command):
             i += 1
             continue
         starts_word = prev in ("", " ", "\t", "\n", ";", "&", "|", "(", ")", "))", "<", ">")
-        # a # in a pattern group that may be a real comment blocks the call
+        # a # in a pattern group or ((...)) after a [[ may be a real comment that hides a later line
         if c == "#" and not in_dq and (starts_word or command[prev_at:at].replace("\\\n", "") == ")") \
-                and any(f[4] for f in stack[qsub or 0:]):
-            line_end = command.find("\n", i)
-            if "\n" in command[cond or 0:at] or (pattern and pattern[2]) \
-                    or not PATTERN_CLOSED.search(command, i, n if line_end < 0 else line_end):
-                raise ValueError("cannot tell whether a # in a [[ ]] pattern starts a comment")
+                and any(f[1] in ("ext", "arith") for f in stack[qsub or 0:]) \
+                and "[[" in command[:at].replace("\\\n", "") and "\n" in command[i:]:
+            raise ValueError("cannot tell whether a # in a [[ ]] pattern starts a comment")
         if c == "#" and not in_dq and starts_word:
             if mixed or (quoted and "arith" in since_dq):
                 raise ValueError("cannot tell where a comment inside double quotes ends")
@@ -372,37 +369,33 @@ def _scan(command):
             if top == '"':
                 stack.pop()
             else:
-                stack.append(['"', '"', [], i, False, None])
+                stack.append(['"', '"', [], i, None])
             if quoted and (top != '"' or any(f[0] == '"' for f in stack)):
                 c = '\\"'  # a nested quote must not end shlex's string
         elif c == "`":
             opened = next((k for k, f in enumerate(stack) if f[0] == "`"), None)
             if opened is None:
-                stack.append(["`", "`", [], i, False, None])
+                stack.append(["`", "`", [], i, None])
             else:
                 del stack[opened:]
         elif c == "(" and (not in_dq or prev == "$"):
             extended = prev != "" and prev in "?*+@!"
             kind = "ext" if extended else "sub" if prev == "$" else "proc" if prev in ("<", ">", "=") else "paren"
-            grouped = pattern is not None and prev != "$"
-            if grouped:
+            if pattern is not None and prev != "$":
                 kind = "ext"
             opener = prev == "$" or prev in ("<", ">", "=") and (not pattern or prev_at >= pattern[1])
-            if pattern and opener:
-                pattern[2] = True
             # the = of =( stays outside its span, so `x=(...)` is still read as an assignment
             start = (at if prev == "=" else prev_at) if opener and not quoted else None
             if prev == "(":  # (( reads as arithmetic, both parentheses
                 kind = stack[-1][1] = "arith"
-                grouped = stack[-1][4]
-            stack.append([")", kind, [], i, grouped, start])
+            stack.append([")", kind, [], i, start])
             after = "("
         elif c == "{" and prev == "$":
-            stack.append(["}", "}", [], i, False, None if quoted else prev_at])
+            stack.append(["}", "}", [], i, None if quoted else prev_at])
         elif c == "[" and (prev == "$" or top == "]"):
-            stack.append(["]", "]", [], i, False, None])
+            stack.append(["]", "]", [], i, None])
         elif c in ")}]" and c == top:
-            _, kind, pending, body_at, _, start = stack.pop()
+            _, kind, pending, body_at, start = stack.pop()
             if pending:
                 raise ValueError("$( closes before its here-document body starts")
             if start is not None:
