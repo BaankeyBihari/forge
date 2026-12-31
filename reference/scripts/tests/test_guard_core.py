@@ -1217,3 +1217,120 @@ def test_ci_wait_commands_are_read_whole_and_allowed_for_scout(ctx):
     assert len(commands) == 4
     assert_allowed(ctx, commands, agent="forge-scout")
     assert_blocked(ctx, [c + "git push\n" for c in commands], agent="forge-scout")
+
+
+# -------------------------------------- skeleton: keywords, redirects, expansions, patterns
+
+
+# @spec GUARD-CMD-001
+@pytest.mark.skip(reason="skeleton")
+def test_keywords_and_repeated_env_before_the_command_word_are_skipped(ctx):
+    pass
+
+
+# @spec GUARD-CMD-018
+@pytest.mark.skip(reason="skeleton")
+def test_comment_after_a_case_pattern_paren_is_dropped(ctx):
+    pass
+
+
+# @spec GUARD-CMD-019
+@pytest.mark.skip(reason="skeleton")
+def test_hash_in_a_double_bracket_pattern_group_is_kept(ctx):
+    pass
+
+
+# @spec GUARD-CMD-020
+@pytest.mark.skip(reason="skeleton")
+def test_command_in_a_process_substitution_is_checked(ctx):
+    pass
+
+
+# @spec GUARD-CMD-023
+@pytest.mark.skip(reason="skeleton")
+def test_second_dollar_of_a_double_dollar_starts_no_dollar_quoted_string(ctx):
+    pass
+
+
+# @spec GUARD-CMD-026
+@pytest.mark.skip(reason="skeleton")
+def test_delimiter_prefix_line_raises_only_for_a_paren_after_the_delimiter(ctx):
+    pass
+
+
+# @spec GUARD-CMD-030
+@pytest.mark.skip(reason="skeleton")
+def test_redirects_are_dropped_wherever_they_stand(ctx):
+    pass
+
+
+# @spec GUARD-CMD-031
+@pytest.mark.skip(reason="skeleton")
+def test_quoted_or_escaped_redirect_characters_stay_in_their_word(ctx):
+    pass
+
+
+# @spec GUARD-CMD-032
+@pytest.mark.skip(reason="skeleton")
+def test_separators_before_a_redirect_still_split_the_command(ctx):
+    pass
+
+
+# @spec GUARD-CMD-033
+@pytest.mark.skip(reason="skeleton")
+def test_dollar_quoted_escapes_are_decoded(ctx):
+    pass
+
+
+# @spec GUARD-CMD-034
+@pytest.mark.skip(reason="skeleton")
+def test_decoded_characters_count_as_quoted(ctx):
+    pass
+
+
+# @spec GUARD-CMD-035
+@pytest.mark.skip(reason="skeleton")
+def test_decoded_null_ends_the_dollar_quoted_string_text(ctx):
+    pass
+
+
+# @spec GUARD-CMD-036
+@pytest.mark.skip(reason="skeleton")
+def test_dollar_double_quoted_string_is_read_as_double_quoted(ctx):
+    pass
+
+
+# @spec GUARD-CMD-037
+@pytest.mark.skip(reason="skeleton")
+def test_hash_after_an_unmatched_paren_following_a_bracketed_case_raises(ctx):
+    pass
+
+
+# @spec GUARD-CMD-038
+@pytest.mark.skip(reason="skeleton")
+def test_double_bracket_pattern_groups_hide_no_later_command(ctx):
+    pass
+
+
+# @spec GUARD-CMD-038
+@pytest.mark.skip(reason="skeleton")
+def test_push_after_a_double_bracket_pattern_on_the_line_after_the_operator_is_blocked(ctx):
+    pass
+
+
+# @spec GUARD-CMD-039
+@pytest.mark.skip(reason="skeleton")
+def test_command_around_an_unquoted_expansion_is_checked_whole(ctx):
+    pass
+
+
+# @spec GUARD-CMD-040
+@pytest.mark.skip(reason="skeleton")
+def test_text_inside_an_unquoted_expansion_is_checked_as_a_command(ctx):
+    pass
+
+
+# @spec GUARD-CMD-041
+@pytest.mark.skip(reason="skeleton")
+def test_unclear_comment_in_a_double_bracket_pattern_raises(ctx):
+    pass
