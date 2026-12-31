@@ -1442,11 +1442,15 @@ def test_hash_after_an_unmatched_paren_following_a_bracketed_case_raises(ctx):
         "echo $(case x in x) echo b;; esac)#b; git push",
         "x=$(case x in x) ls;; esac)#b; git push",
         "cat <(case x in x) ls;; esac)#b; git push",
+        "x=$(cat <<E\n1) first\nE\n)#b; git push",
+        ": <(( : x=1 #)\n))#d|git push",
+        "$( ()#(\n))#|git push",
     ])
     assert_allowed(ctx, [
         "echo $(case x in x) echo b;; esac) #b; git push",  # a space: a comment
         "echo $(ls))# ; git push",  # no case in the closed bracket
         "(echo case); a)# ; git push",  # a plain (...) does not count
+        "d=$(date)\ncase $1 in\n  a)# note\n  ls;;\nesac",
     ])
 
 
@@ -1555,6 +1559,7 @@ def test_words_inside_a_double_bracket_pattern_end_neither_it_nor_the_double_bra
         "! [[ =(: # don't ) ]]\n) ]]\ngit push\n# it's",
         "! [[ -f =(: # don't ) ]]\n) ]]\ngit push\n# it's",
         "! [[ -n x && =(: # don't ) ]]\n) ]]\ngit push\n# it's",
+        "! [\\\n[ a =~ =(: # don't ) ]]\n) ]]\ngit push\n# it's",  # [[ split
     ])
     assert_blocked(ctx, [
         "[[ a =~(b)(#d) ]]; git push",
