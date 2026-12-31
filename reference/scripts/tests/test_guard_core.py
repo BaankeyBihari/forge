@@ -1219,118 +1219,285 @@ def test_ci_wait_commands_are_read_whole_and_allowed_for_scout(ctx):
     assert_blocked(ctx, [c + "git push\n" for c in commands], agent="forge-scout")
 
 
-# -------------------------------------- skeleton: keywords, redirects, expansions, patterns
+# -------------------------------------- keywords, redirects, expansions, patterns
+
+
+def assert_value_error(ctx, commands):
+    for command in commands:
+        with pytest.raises(ValueError):
+            bash(ctx, "forge-dev", command)
 
 
 # @spec GUARD-CMD-001
-@pytest.mark.skip(reason="skeleton")
 def test_keywords_and_repeated_env_before_the_command_word_are_skipped(ctx):
-    pass
+    assert_blocked(ctx, [
+        "if git push; then :; fi",
+        "if true; then git push; fi",
+        "if a; then :; elif git push; then :; fi",
+        "if a; then :; else git push; fi",
+        "while git push; do :; done",
+        "until git push; do :; done",
+        "for x in 1; do git push; done",
+        "{ git push; }",
+        "f() { git push; }",
+        "! git push",
+        "'then' git push",
+        "\\do git push",
+        "then FOO=1 git push",
+        "! if FOO=1 then git push",
+        "env A=1 env -i B=2 git push",
+        "do env A=1 git push",
+    ])
+    assert_allowed(ctx, [
+        "echo then git push",
+        "echo { git push",
+        "grep -rn git push",
+        "if true; then git commit -m x; fi",
+    ])
 
 
 # @spec GUARD-CMD-018
-@pytest.mark.skip(reason="skeleton")
 def test_comment_after_a_case_pattern_paren_is_dropped(ctx):
-    pass
+    assert_allowed(ctx, [
+        "case x in a)# ; git push\n;; esac",
+        "case x in\n a)# don't\n ls;; esac",
+        "case x in a) ls;; b)# ; git push\n;; esac",
+    ])
+    assert_blocked(ctx, ["case x in a)# c\ngit push;; esac"])
 
 
 # @spec GUARD-CMD-019
-@pytest.mark.skip(reason="skeleton")
 def test_hash_in_a_double_bracket_pattern_group_is_kept(ctx):
-    pass
+    assert_blocked(ctx, [
+        "[[ a =~ x(#b) ]]; git push",
+        "[[ a == (#i)A ]]; git push",
+        "[[ a = ( #b) ]]; git push",
+        "[[ a != (b|(#c)) ]]; git push",
+    ])
+    assert_allowed(ctx, [
+        "[[ $l =~ ^(#|$) ]] && echo c",
+        "[[ a =~ (b) ]] # ; git push",
+    ])
 
 
 # @spec GUARD-CMD-020
-@pytest.mark.skip(reason="skeleton")
 def test_command_in_a_process_substitution_is_checked(ctx):
-    pass
+    assert_blocked(ctx, ["cat <(git push)", "diff <(ls) <(git push)", "echo >(git push)"])
 
 
 # @spec GUARD-CMD-023
-@pytest.mark.skip(reason="skeleton")
 def test_second_dollar_of_a_double_dollar_starts_no_dollar_quoted_string(ctx):
-    pass
+    assert_allowed(ctx, ["echo $$'a\\' # ; git push"])
+    assert_blocked(ctx, ["echo $$'a\\'; git push"])
 
 
 # @spec GUARD-CMD-026
-@pytest.mark.skip(reason="skeleton")
 def test_delimiter_prefix_line_raises_only_for_a_paren_after_the_delimiter(ctx):
-    pass
+    assert_blocked(ctx, ['x="$(cat <<\'a)\'\na)b\na)\n)"; git push'])
+    assert_raises(ctx, r"starts with the delimiter and holds a \)", [
+        'x="$(cat <<\'a)\'\na) )\na)\n)"',
+    ])
 
 
 # @spec GUARD-CMD-030
-@pytest.mark.skip(reason="skeleton")
-def test_redirects_are_dropped_wherever_they_stand(ctx):
-    pass
+@pytest.mark.parametrize("operator", ["<", ">", ">>", ">|", "<>", "<&", ">&", "&>", "&>>", "<<", "<<-", "<<<",
+                                      ">>|", ">&|", "&>|", "&>>|", ">>&"])
+def test_redirects_are_dropped_wherever_they_stand(ctx, operator):
+    assert_blocked(ctx, [
+        f"git {operator} f push",
+        f"git {operator}f push",
+        f"{operator} f git push",
+        f"git commit -m x {operator} f --amend",
+    ])
+
+
+# @spec GUARD-CMD-030
+def test_redirect_descriptors_and_targets_are_dropped_with_the_operator(ctx):
+    assert_blocked(ctx, [
+        "git >/dev/null push",
+        "git 2>&1 push",
+        "git 2>/dev/null push",
+        "git {fd}>log push",
+        "env >f git push",
+        "then >f git push",
+        "echo >\ngit push",  # a separator before the target: it is no target
+        "cat < <(git push)",  # <( starts a process substitution
+    ])
+    assert_blocked(ctx, ["git push >log --force"], agent="forge-publisher")
+    assert_allowed(ctx, [
+        "git a2>f push",  # the digits are not the whole word
+        "git 2 >f push",  # nor directly before the operator
+        "git status >log 2>&1",
+        "echo > git push",
+    ])
 
 
 # @spec GUARD-CMD-031
-@pytest.mark.skip(reason="skeleton")
 def test_quoted_or_escaped_redirect_characters_stay_in_their_word(ctx):
-    pass
+    assert_blocked(ctx, [
+        'git commit -m ">" --amend',
+        "git commit -m '<' --amend",
+        "git commit -m \\> --amend",
+        'git commit -m "2>" --amend',
+        "git commit -m '>&' --amend",
+    ])
+    assert_blocked(ctx, ['git push ">" --force'], agent="forge-publisher")
+    assert_allowed(ctx, ["git '>' push", "git \\> push"])
 
 
 # @spec GUARD-CMD-032
-@pytest.mark.skip(reason="skeleton")
 def test_separators_before_a_redirect_still_split_the_command(ctx):
-    pass
+    assert_blocked(ctx, [
+        "true;>log git push",
+        "true&&>log git push",
+        "true|>log git push",
+        "true\n>log git push",
+        "(>log git push)",
+        "true;&>log git push",
+    ])
+    assert_allowed(ctx, ["true&>log git push", "true &>>log git push"])
 
 
 # @spec GUARD-CMD-033
-@pytest.mark.skip(reason="skeleton")
 def test_dollar_quoted_escapes_are_decoded(ctx):
-    pass
+    assert_blocked(ctx, [
+        "git $'push'",
+        "$'git' push",
+        "git $'\\x70ush'",
+        "git $'\\160ush'",
+        "git $'\\u0070ush'",
+        "git pu$'\\163'h",
+        "git $'\\U00000070ush'",
+        "bash -c $'echo hi\\ngit push'",
+        "bash -c $'git\\tpush'",
+        "bash -c $'bash -c \\'git push\\''",
+        "bash -c $'bash -c \\\"git push\\\"'",
+        "bash -c $'git pu\\\\sh'",  # \\ is one backslash, which the inner shell removes
+    ])
+    assert_allowed(ctx, [
+        "git $'pu\\sh'",  # an unknown escape stays as written
+        "bash -c $'echo hi\\cJgit push'",
+        "git \"$'push'\"",  # inside double quotes
+    ])
 
 
 # @spec GUARD-CMD-034
-@pytest.mark.skip(reason="skeleton")
 def test_decoded_characters_count_as_quoted(ctx):
-    pass
+    assert_blocked(ctx, [
+        "git commit -m $'a\\n;' --amend",
+        "git commit -m $'\\x3b' --amend",
+        "git commit -m $'\\n' --amend",
+        "git commit -m $'\\x3e' --amend",
+        "echo $'\\x23' ; git push",
+    ])
+    assert_allowed(ctx, ["echo $'\\x3b' git push", "echo $'a\\n' git push"])
 
 
 # @spec GUARD-CMD-035
-@pytest.mark.skip(reason="skeleton")
 def test_decoded_null_ends_the_dollar_quoted_string_text(ctx):
-    pass
+    assert_blocked(ctx, [
+        "git $'push\\0junk'",
+        "git $'pu\\x00zz'sh",
+        "git $'pu\\u0000zz'sh",
+        "git $'\\0'push",
+    ])
 
 
 # @spec GUARD-CMD-036
-@pytest.mark.skip(reason="skeleton")
 def test_dollar_double_quoted_string_is_read_as_double_quoted(ctx):
-    pass
+    assert_blocked(ctx, [
+        'bash -c $"git push"',
+        'git $"push"',
+        '$"git" push',
+        'git commit -m $";" --amend',
+        'echo "$"; git push',
+    ])
+    assert_allowed(ctx, ['echo $"a" # ; git push', 'bash -c $$"git push"'])
 
 
 # @spec GUARD-CMD-037
-@pytest.mark.skip(reason="skeleton")
 def test_hash_after_an_unmatched_paren_following_a_bracketed_case_raises(ctx):
-    pass
+    assert_value_error(ctx, [
+        "echo $(case x in x) echo b;; esac)#b; git push",
+        "x=$(case x in x) ls;; esac)#b; git push",
+        "cat <(case x in x) ls;; esac)#b; git push",
+    ])
+    assert_allowed(ctx, [
+        "echo $(case x in x) echo b;; esac) #b; git push",  # a space: a comment
+        "echo $(ls))# ; git push",  # no case in the closed bracket
+        "(echo case); a)# ; git push",  # a plain (...) does not count
+    ])
 
 
 # @spec GUARD-CMD-038
-@pytest.mark.skip(reason="skeleton")
 def test_double_bracket_pattern_groups_hide_no_later_command(ctx):
-    pass
+    assert_blocked(ctx, [
+        "[[ a =~ (b c)(#d) ]]; git push",
+        "[[ a == x(b|c)(#d) ]]; git push",
+        "[[ a != (b)#d ]]; git push",
+        "[[ a = (b)#d ]]; git push",
+        "[[ a =~ (b)#d; git push",  # no ]] follows
+    ])
+    assert_allowed(ctx, [
+        "[[ -n x ]] && echo == (a)# ; git push",  # after ]]
+        "echo =~ (a)# ; git push",  # no [[
+    ])
 
 
-# @spec GUARD-CMD-038
-@pytest.mark.skip(reason="skeleton")
+# @spec GUARD-CMD-038, GUARD-CMD-041
 def test_push_after_a_double_bracket_pattern_on_the_line_after_the_operator_is_blocked(ctx):
-    pass
+    assert_blocked(ctx, ["[[ a ==\n(b)#d ]]; git push"])
+    assert_value_error(ctx, ["[[ a ==\n(#b)a ]]; git push"])
 
 
 # @spec GUARD-CMD-039
-@pytest.mark.skip(reason="skeleton")
 def test_command_around_an_unquoted_expansion_is_checked_whole(ctx):
-    pass
+    assert_blocked(ctx, [
+        "git commit -m $(date) --amend",
+        "git commit -m ${MSG} --amend",
+        "git commit -m ${x:-a b} --amend",
+        "git commit -m $((1 + 2)) --amend",
+        "git commit -F <(cat m) --amend",
+        "git commit -F >(cat) --amend",
+        "git commit -F =(cat m) --amend",
+        "git commit -m $(echo $(date)) --amend",
+        "$(true) git push",  # the command as written is still checked
+    ])
+    assert_blocked(ctx, [
+        "git push $(echo origin) --force",
+        "git push x=(a b) --force",
+    ], agent="forge-publisher")
+    assert "git push ... --force" in bash(ctx, "forge-publisher", "git push $(echo origin) --force")["reason"]
+    assert_allowed(ctx, ["git commit -m $(date)", "echo ${x} git push"])
 
 
 # @spec GUARD-CMD-040
-@pytest.mark.skip(reason="skeleton")
 def test_text_inside_an_unquoted_expansion_is_checked_as_a_command(ctx):
-    pass
+    assert_blocked(ctx, [
+        "echo $(git commit -m $(date) --amend)",
+        "cat <(git commit -m ${x} --amend)",
+        "echo ${y:-$(git commit -F <(ls) --amend)}",
+        "echo $(git commit -m \";\" $(date) --amend)",
+        "echo ${x:-;git push}",
+    ])
+    assert_blocked(ctx, ["echo $(git push $(echo origin) --force)"], agent="forge-publisher")
 
 
 # @spec GUARD-CMD-041
-@pytest.mark.skip(reason="skeleton")
 def test_unclear_comment_in_a_double_bracket_pattern_raises(ctx):
-    pass
+    assert_value_error(ctx, [
+        # an apostrophe in the comment would pair with a later one and hide the push
+        "[[ a =~ (b $(echo b # don't\n)) ]]\ngit push\necho 'x'",
+        "[[ -n x &&\na =~ (#b) ]]; git push",  # a newline between [[ and #
+        "[[ a =~ (b #c\n) ]]; git push",  # no ) and ]] after it on its line
+        "[[ a =~ (#b); git push",
+        "[[ a =~ $(ls)(#b) ]]; git push",  # a substitution earlier in the pattern
+        "[[ a == <(ls)(#b) ]]; git push",
+        "[[ a =~ ((\n#b)) ]]; git push",
+    ])
+    assert_blocked(ctx, [
+        "[[ a =~ ((#b)) ]]; git push",
+        "[[ -n a && # don't\n-n b ]]\ngit push",  # a comment outside any pattern
+        "[[ a =~ (b)\n]]; git push",
+        "[[ a =~\nx(a#b) ]]; git push",  # the # starts no word
+    ])
