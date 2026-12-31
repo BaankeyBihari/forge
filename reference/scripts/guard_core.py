@@ -402,7 +402,7 @@ def _scan(command):
                 spans.append((start, body_at, i))
             if kind == "paren":
                 after = ")"
-            elif c == ")" and any(t in command[body_at:at] for t in ("case", "<<", "#")):
+            elif c == ")" and any(t in command[body_at:at].replace("\\\n", "") for t in ("case", "<<", "#")):
                 unsure = True
         elif c == ")":
             after = "))"  # closes nothing, as at the end of a case pattern
