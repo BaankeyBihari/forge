@@ -18,7 +18,7 @@ Before anything else, run:
 python3 <this skill's directory>/scripts/forge_spoke.py invocation --state <state_path> --dispatch <dispatch_id>
 ```
 
-- `OK`: `invoke` is your invocation envelope (`agent`, `mode`, `stage`, `base_sha`, `assigned_scope`, `context_refs`, `notes`), `phase` the current phase, and `state` the whole `state.json` (`identity`, `config`, `anchors`, `scope_manifest`, `approvals`, `council_decisions`).
+- `OK`: `invoke` is your invocation envelope (`agent`, `mode`, `stage`, `base_sha`, `assigned_scope`, `context_refs`, `notes`, `user_notes`), `phase` the current phase, and `state` the whole `state.json` (`identity`, `config`, `anchors`, `scope_manifest`, `approvals`, `council_decisions`).
 - `NOT_DISPATCHED`: your dispatch was replaced. **Change nothing.** End your turn saying the dispatch was replaced. The same applies whenever any later `forge_spoke.py` command returns `NOT_DISPATCHED`.
 - `STATE_INVALID`: end your turn quoting `detail`.
 
@@ -26,6 +26,17 @@ python3 <this skill's directory>/scripts/forge_spoke.py invocation --state <stat
 ## 2. Load memory, then read the context
 
 Load your memory as the `forge-memory` skill says. Then read **every** file in `invoke.context_refs` before you start work. Work only on `invoke.assigned_scope`.
+
+<!-- @spec SPOKE-PROTO-SKILL-009, SPOKE-PROTO-SKILL-010, SPOKE-PROTO-SKILL-011, SPOKE-PROTO-SKILL-012, SPOKE-PROTO-SKILL-013 -->
+## 2a. The user's requests (`invoke.user_notes`)
+
+`invoke.user_notes` lists what the user asked for along with an approval or at an edit pause, oldest first, each `{awaiting, phase, text}`. Every later dispatch of the workstream gets the whole list.
+
+- In every mode but `repair`, carry out each request that names your role, or that your role and mode are the ones to do, within your write boundary, even when it lies outside `assigned_scope`. (`forge-verifier` and `forge-council` follow their own skills' rules for them.)
+- Leave a request that is another role's, or a later mode's, to that dispatch.
+- Where two entries conflict, follow the later one. Leave undone a request an approved council ruling set aside, unless a later entry that the ruling's option does not quote asks for it again.
+- In every mode but `repair`, say in your envelope's `summary`, for each request that falls to you, that it is done, or that it is not done and why.
+- A request gives no right to change protected human-authored lines or another role's files: escalate work that needs them as you would any other.
 
 <!-- @spec SPOKE-PROTO-SKILL-006 -->
 ## 3. Running tests
@@ -81,7 +92,7 @@ python3 <this skill's directory>/scripts/forge_spoke.py commit --state <state_pa
 - `COMMITTED`: `sha` is the new `HEAD`.
 - `NOTHING_STAGED`: nothing was staged; `git add` first.
 - `BOUNDARY_VIOLATION`: nothing was committed; `paths` lie outside your write boundary. Take them out of the index (`git rm --cached -q -- <path>` for a file you added) and commit again; if you cannot, return `ERROR` naming them.
-- `STAGE_INVALID`: only `forge-spec-writer`, in mode `auto` or a `strict` revision, passes `--stage`.
+- `STAGE_INVALID`: only `forge-spec-writer` passes `--stage`, in mode `auto`, or in mode `strict` when `notes` or `user_notes` carry something.
 
 <!-- @spec SPOKE-PROTO-SKILL-004 -->
 ## 6. Write the envelope and finish

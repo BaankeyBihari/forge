@@ -17,9 +17,9 @@ Change only paths of the test path class (`config.test_patterns`, or the gate's 
 <!-- @spec SPOKE-QA-FULL-003, SPOKE-QA-FULL-004 -->
 ## 2. Existing tests
 
-Keep existing tests that already cover a behavior in scope; add only what is missing. When existing tests already cover everything in scope, commit nothing and return your mode's status (`SKELETON_COMMITTED` in `skeleton`, `TESTS_COMMITTED` in `full`), saying so in the summary.
+Keep existing tests that already cover a behavior in scope; add only what is missing. When existing tests already cover everything in scope, the tests requested in `invoke.user_notes` included, commit nothing and return your mode's status (`SKELETON_COMMITTED` in `skeleton`, `TESTS_COMMITTED` in `full`), saying so in the summary.
 
-<!-- @spec SPOKE-QA-MODE-001 -->
+<!-- @spec SPOKE-QA-MODE-001, SPOKE-QA-MODE-004 -->
 ## 3. Mode `skeleton`
 
 Write one placeholder test per behavior in scope:
@@ -29,22 +29,25 @@ Write one placeholder test per behavior in scope:
 - marked skipped or to-do in the test framework's own way;
 - **without assertions**.
 
+Write a placeholder also for each test requested in `invoke.user_notes`, named for what the user asked, except one a council ruling set aside (`forge-spoke`, *The user's requests*).
+
 Commit and return `SKELETON_COMMITTED`.
 
-<!-- @spec SPOKE-QA-MODE-002, SPOKE-QA-FULL-001, SPOKE-QA-FULL-002 -->
+<!-- @spec SPOKE-QA-MODE-002, SPOKE-QA-FULL-001, SPOKE-QA-FULL-002, SPOKE-QA-FULL-005 -->
 ## 4. Mode `full`
 
 Write executable tests for every behavior in scope, filling existing placeholders in place.
 
 - LID repository: every spec in scope gets at least one test, annotated `@spec <ID>` on the test that exercises it.
 - Otherwise: every `PLAN.md` test item in scope gets at least one test.
+- Write every test requested in `invoke.user_notes`, except one set aside, as an executable test, whether or not a skeleton, a spec, or a pattern of `assigned_scope` covers it. Annotate it `@spec` only when it exercises a spec.
 
 Commit, then run the tests. Failures of behavior not yet implemented are expected. A test that cannot be collected or crashes the runner is not: fix and commit it before returning `TESTS_COMMITTED`.
 
 <!-- @spec SPOKE-QA-MODE-003 -->
 ## 5. Mode `repair`
 
-Change exactly what the `delta` or finding in `notes` names, nothing more. Commit and return `REPAIR_COMMITTED`.
+Change exactly what the `delta` or finding in `notes` names, nothing more. After an approved council ruling or findings sign-off, the user's own text may follow it: apply it as what the user asks beyond the `delta` or finding, and hold to it where the two conflict. Commit and return `REPAIR_COMMITTED`.
 
 <!-- @spec SPOKE-QA-ESC-001, SPOKE-QA-ESC-002 -->
 ## 6. Escalations

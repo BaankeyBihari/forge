@@ -165,6 +165,11 @@ python3 $S/forge_hub.py answer --state <state_path> --decision <decision> [--opt
 
 Write the user's notes to a file in the session scratchpad with your file-write tool and pass it as `--notes-file`. Route with the returned `event_path`. `NOT_PAUSED` means nothing is waiting: route with no event.
 
+<!-- @spec CMD-PAUSE-019, CMD-PAUSE-020, CMD-PAUSE-021 -->
+- Whatever the user asks of an agent along with an answer, at any pause, goes as that answer's notes, in their own words. At an `edit_window`, that is everything the message asks for beyond saying the work is done.
+- `NOTES_REFUSED`: the pause is still pending. Show the `detail` and ask the pause's question again. Send the answer without the notes only when the user says so.
+- When the user asks an agent for something while no pending pause can carry it (a subagent is running, or the pause refuses notes), say it has not been passed on, and give it as notes with the next answer that can carry it.
+
 <!-- @spec CMD-PAUSE-005, CMD-PAUSE-006, CMD-PAUSE-007, CMD-PAUSE-008, CMD-PAUSE-009, CMD-PAUSE-010, CMD-PAUSE-011, CMD-PAUSE-012, CMD-PAUSE-013, CMD-PAUSE-014, CMD-PAUSE-015, CMD-PAUSE-016, CMD-PAUSE-017, CMD-PAUSE-018, CMD-STASH-001, CMD-STASH-002, CMD-STASH-003 -->
 | Pause | How to ask |
 |---|---|
@@ -204,7 +209,7 @@ Ask whether to remove the study's worktree. Leave it with `ExitWorktree`, keepin
 
 When `promote` exits with a usage error, report its message, say the study stays open, and end the loop.
 
-<!-- @spec CMD-MEM-002, CMD-MEM-003, CMD-MEM-004 -->
+<!-- @spec CMD-MEM-002, CMD-MEM-003, CMD-MEM-004, CMD-MEM-005 -->
 ## 8. Hub memory
 
 Write entries with your file-write tool in the format of the `forge-memory` skill (one JSON file, at most 1600 bytes, named `<YYYYMMDDTHHMMSSZ>-<sha7>.json`), into `memory/hub/` or `memory/shared/` beside `state.json`:
@@ -212,6 +217,8 @@ Write entries with your file-write tool in the format of the `forge-memory` skil
 - **`hub`**, after routing a user answer that carried notes, rejected a ruling, or held a publish: record the reasoning, with `sha_anchor` from `git rev-parse HEAD` after the answer was applied and `stage` set to the `phase` the router returned.
 - **`hub`**, when the user tells you to stop mid-workstream or declines to continue: record where the workstream stands.
 - **`shared`**, after the user approves a council ruling, or states an invariant every agent must respect: record it.
+
+Never write a request for work by an agent to `shared` memory: give it with an answer instead.
 
 <!-- @spec CMD-SW-001, CMD-SW-002, CMD-SW-003, CMD-SW-004, CMD-LOOP-010 -->
 ## 9. Switch the mode

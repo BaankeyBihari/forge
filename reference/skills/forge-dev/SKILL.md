@@ -42,9 +42,9 @@ Write production code for everything in scope, commit, run the tests in scope, a
 <!-- @spec SPOKE-DEV-MODE-003 -->
 ## 6. Mode `repair`
 
-Change production code as the `delta` or finding in `notes` says, commit, and return `REPAIR_COMMITTED`. When a test or contract stands in the way, return `ERROR` describing it.
+Change production code as the `delta` or finding in `notes` says. After an approved council ruling or findings sign-off, the user's own text may follow it: apply it as what the user asks beyond the `delta` or finding, and hold to it where the two conflict. Commit, and return `REPAIR_COMMITTED`. When a test or contract stands in the way, return `ERROR` describing it.
 
-<!-- @spec SPOKE-DEV-ESC-001, SPOKE-DEV-ESC-002, SPOKE-DEV-ESC-003 -->
+<!-- @spec SPOKE-DEV-ESC-001, SPOKE-DEV-ESC-002, SPOKE-DEV-ESC-003, SPOKE-DEV-ESC-005, SPOKE-DEV-ESC-006 -->
 ## 7. Escalations
 
 In mode `stub` or `full`, commit valid progress first, then:
@@ -53,5 +53,8 @@ In mode `stub` or `full`, commit valid progress first, then:
 |---|---|---|
 | With spec work: a test asserts something the specs do not require, or contradicts them | `TEST_CHANGE_REQUESTED` | The test, what it asserts, and the change needed |
 | The tests and the specs, or two tests, demand incompatible interfaces | `CONTRACT_MISMATCH` | Both sides |
+| Mode `full`, with or without spec work: a test requested in `invoke.user_notes` does not exist, and no approved council ruling set the request aside. Finish and commit the production code first | `TEST_CHANGE_REQUESTED` | The missing test and what it should assert |
+
+In mode `stub`, leave a requested test to QA's full pass and do not escalate it.
 
 In any mode, request approval with `HUMAN_CODE_CHANGE_REQUESTED` before changing a protected human-authored line, as the `forge-spoke` skill describes.

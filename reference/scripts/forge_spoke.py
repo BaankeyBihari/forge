@@ -215,11 +215,12 @@ def commit(state, repo, message, stage):
     agent = invoke.get("agent")
     if agent not in BUILDERS:
         return {"status": "NOT_A_BUILDER", "detail": f"{agent} does not commit"}
-    # strict with notes: a revision, whose changes may belong to earlier stages
-    labels_stages = invoke.get("mode") == "auto" or (invoke.get("mode") == "strict" and invoke.get("notes"))
+    # strict with notes or user_notes: a revision or a request, whose changes may belong to earlier stages
+    labels_stages = invoke.get("mode") == "auto" or (invoke.get("mode") == "strict"
+                                                     and (invoke.get("notes") or invoke.get("user_notes")))
     if stage is not None and not (agent == "forge-spec-writer" and labels_stages and stage in AUTO_STAGES):
         return {"status": "STAGE_INVALID",
-                "detail": "--stage is for forge-spec-writer in auto mode or a strict revision, and names one of "
+                "detail": "--stage is for forge-spec-writer in auto mode, or strict mode with notes or user_notes, and names one of "
                 + ", ".join(AUTO_STAGES)}
     if repo.run("diff", "--cached", "--quiet", check=False).returncode == 0:
         return {"status": "NOTHING_STAGED"}

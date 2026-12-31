@@ -42,6 +42,7 @@ Return `PASS` only when all of these hold; otherwise `AUDIT_FAILED`:
 - `scope_manifest.assigned` is empty **only** when the plan changes nothing outside plan paths (`PLAN.md`, `docs/`). An empty list for a plan whose behavior needs tests or code fails.
 - LID: `lid_check.py` reports no `DUPLICATE_ID`; every behavior the plan's LLD changes add has a spec, and every spec in `workstream_specs` traces to its LLD. Read the plan-path changes with `git diff <anchors.workstream_base_sha>..HEAD -- docs/` (`git log -p -- docs/` while it is `null`).
 - Naive: `PLAN.md` exists and states the goal, the approach, the scope, and the tests.
+- Either: no request about the design, specs, or plan is unmet (section 8).
 
 <!-- @spec SPOKE-VER-MODE-002, SPOKE-VER-MODE-003, SPOKE-VER-MODE-004 -->
 ## 4. `PRE_QA` and `PRE_DEV`: which patterns are done
@@ -56,16 +57,16 @@ Return `scope.completed` and `scope.remaining`, which together hold **each assig
 <!-- @spec SPOKE-VER-MODE-005 -->
 ## 5. `POST_QA`
 
-Tests are expected to fail here. Return `PASS` only when the test suite loads without collection errors and, in a LID repository, `lid_check.py` reports no `UNTESTED` and no `UNKNOWN_ID`; otherwise `AUDIT_FAILED`.
+Tests are expected to fail here. Return `PASS` only when the test suite loads without collection errors and, in a LID repository, `lid_check.py` reports no `UNTESTED` and no `UNKNOWN_ID`, and every test requested in `invoke.user_notes` exists as an executable test (section 8); otherwise `AUDIT_FAILED`.
 
 <!-- @spec SPOKE-VER-MODE-006, SPOKE-VER-MODE-008, SPOKE-VER-MODE-010 -->
 ## 6. `VERIFY_FINAL`
 
-Run the whole test suite. Failures that predate the workstream still count. In a LID repository, run `lid_check.py`: **any** finding fails. Then, for each pattern of `scope_manifest.assigned` whose `forge_spoke.py scope` entry lists no commit in `commits`, report a failing check naming the pattern in `escalation.details`. Then read the changed code against its specs and judge whether it does what they say.
+Run the whole test suite. Failures that predate the workstream still count. In a LID repository, run `lid_check.py`: **any** finding fails. Then, for each pattern of `scope_manifest.assigned` whose `forge_spoke.py scope` entry lists no commit in `commits`, report a failing check naming the pattern in `escalation.details`. Then read the changed code against its specs and judge whether it does what they say. Report as a failing check each unmet request (section 8) about the design, specs, plan, tests, or production code, whenever in the build it was given.
 
 | Outcome | Status |
 |---|---|
-| Suite passes, no finding, no untouched pattern, code matches specs | `PASS` |
+| Suite passes, no finding, no untouched pattern, code matches specs, no unmet request | `PASS` |
 | Suite passes, a check or the spec judgment fails | `AUDIT_FAILED` |
 | Any test fails | `TESTS_FAILED`, listing the failing check findings too |
 
@@ -77,3 +78,24 @@ Run the whole test suite. Failures that predate the workstream still count. In a
 The branch drifted under the workstream; recompute scope. Use the `PRE_QA` criterion when `lifecycle.after_reconcile` is `PRE_QA`, `QA_SKEL`, `QA_FULL`, or `POST_QA`, and the `PRE_DEV` criterion for any other value. While `scope_manifest.assigned` is empty, return both lists empty. Return `scope.completed` and `scope.remaining` holding each assigned pattern exactly once, **always with `PASS`**.
 
 While `lifecycle.spec_work` is `false`, neither criterion applies: count an assigned pattern as completed only when the code at `HEAD` already holds every change `shape.md` describes for it, never because existing tests pass.
+
+<!-- @spec SPOKE-VER-REQ-001, SPOKE-VER-REQ-002, SPOKE-VER-REQ-003, SPOKE-VER-REQ-004, SPOKE-VER-REQ-005, SPOKE-VER-REQ-006 -->
+<!-- @spec SPOKE-VER-REQ-007, SPOKE-VER-REQ-008, SPOKE-VER-REQ-009, SPOKE-VER-REQ-010, SPOKE-VER-REQ-011, SPOKE-VER-REQ-012 -->
+## 8. The user's requests (`invoke.user_notes`)
+
+Judge whether a request is met from the repository, never from the agents' summaries, and never pass one because an agent gave a reason for leaving it undone. Do not check a request about anything after the build, such as the pull request's text.
+
+**Count as met:** a note that asks for nothing checkable; a request a later one replaced; a request an approved council ruling set aside, unless a later entry that the ruling's option does not quote asks for it again. To find what a ruling set aside, take each `council_decisions` entry and read, in the newest `council/<blocker id>-matrix-<timestamp>.md` for its `blocker_id`, what the option labelled `option` sets aside.
+
+| Phase | An unmet request |
+|---|---|
+| `POST_PLAN` | about the design, specs, or plan: `AUDIT_FAILED` |
+| `PRE_QA` | a requested test missing as an executable test: keep the assigned pattern that covers it in `scope.remaining` |
+| `PRE_DEV` | about production code: keep the pattern that covers it in `scope.remaining`; keep none there because a requested test is missing |
+| `POST_QA` | a requested test missing as an executable test: `AUDIT_FAILED` |
+| `VERIFY_FINAL` | a failing check (section 6) |
+| `RECONCILE` | as `PRE_QA` under that criterion; as `PRE_DEV` under that one, or while `lifecycle.spec_work` is `false` |
+
+When a request counted in `PRE_QA`, `PRE_DEV`, or `RECONCILE` is unmet and no pattern of a non-empty `scope_manifest.assigned` covers it, keep the first assigned pattern in `scope.remaining` for it.
+
+When a request makes you return `AUDIT_FAILED`, or `TESTS_FAILED` because tests fail too, quote it in `escalation.details`, say what is missing, and repeat the reason an agent gave, when one did.

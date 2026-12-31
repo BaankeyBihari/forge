@@ -243,6 +243,12 @@ def answer(state_path, decision, option=None, notes=None):
     awaiting = lc.get("awaiting")
     if not awaiting:
         return {"status": "NOT_PAUSED"}
+    if notes is not None and not notes.strip():
+        notes = None
+    if notes is not None:  # @spec CMD-ANS-004, CMD-ANS-005
+        refusal = next_step.notes_refusal(resolve_state.load_state(state_path)[0], decision, option)
+        if refusal:
+            return {"status": "NOTES_REFUSED", "detail": refusal}
     event = {"type": "user", "awaiting": awaiting["kind"], "decision": decision}
     if option is not None:
         event["option"] = option
