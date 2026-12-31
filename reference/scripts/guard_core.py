@@ -283,7 +283,7 @@ def _scan(command):
     # last unquoted, unescaped character; "w" inside a word; "" at the start; "))" after a `)`
     # that closes nothing
     prev = ""
-    cased = False  # a bracket other than a plain (...) that held `case` has closed
+    unsure = False  # a bracket other than a plain (...) that may have closed early was popped
     word_at = at = 0
     cond = False  # inside a [[ ]]
     cond_depth = 0  # open brackets at the [[
@@ -339,7 +339,7 @@ def _scan(command):
             # in a quoted $( only what is open inside it keeps a comment; one with no newline stays
             inside = stack if qsub is None else stack[qsub:]
             if all(f[1] in ("sub", "paren", "proc") for f in inside):
-                if prev == "))" and cased:
+                if prev == "))" and unsure:
                     raise ValueError("cannot tell whether a # after this ) starts a comment")
                 if qsub is None or (end >= 0 and all(f[0] != "`" for f in stack)):
                     i = n if end < 0 else end
@@ -402,8 +402,8 @@ def _scan(command):
                 spans.append((start, body_at, i))
             if kind == "paren":
                 after = ")"
-            elif c == ")" and "case" in command[body_at:at]:
-                cased = True
+            elif c == ")" and any(t in command[body_at:at] for t in ("case", "<<", "#")):
+                unsure = True
         elif c == ")":
             after = "))"  # closes nothing, as at the end of a case pattern
         elif c == "$":
