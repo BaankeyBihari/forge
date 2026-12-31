@@ -751,3 +751,21 @@ def test_kill_switch_outside_git_exits_1(tmp_path, sub):
     res = hub(sub, cwd=outside)
     assert res.returncode == 1 and res.stderr
     assert not stop_file(outside).exists()
+
+
+# @spec CMD-ANS-001
+@pytest.mark.skip(reason="skeleton")
+def test_answer_omits_a_blank_notes_file():
+    pass
+
+
+# @spec CMD-ANS-004
+@pytest.mark.skip(reason="skeleton")
+def test_answer_with_refused_notes_returns_notes_refused_and_writes_nothing():
+    pass
+
+
+# @spec CMD-ANS-005
+@pytest.mark.skip(reason="skeleton")
+def test_answer_with_notes_and_invalid_choice_writes_the_event_for_the_router():
+    pass

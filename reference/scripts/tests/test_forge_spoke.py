@@ -1470,3 +1470,9 @@ def test_council_ruling_may_route_to_spec_writer(ws):
     ruling = valid_ruling(ws.sd)
     ruling["options"][0]["route_to"] = ruling["route_to"] = ["forge-planner", "forge-spec-writer"]
     assert ws.finish(ok(status="COUNCIL_RULING", ruling=ruling))["status"] == "FINISHED"
+
+
+# @spec SPOKE-PROTO-COMMIT-005
+@pytest.mark.skip(reason="skeleton")
+def test_stage_is_invalid_for_a_strict_dispatch_without_notes_or_user_notes():
+    pass

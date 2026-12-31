@@ -3640,3 +3640,213 @@ def test_planner_repair_scope_that_is_not_allowed_is_envelope_invalid(r, spec_wo
     r.patch(lifecycle={"spec_work": spec_work})
     r.goto("REPAIR", resume_phase="VERIFY_FINAL", repair_queue=[item("forge-planner", "reshape", "blk-1")])
     unchanged_stop(r, lambda: r.result("REPAIR_COMMITTED", scope={"assigned": assigned}))
+
+
+# @spec ROUTE-DISP-002
+@pytest.mark.skip(reason="skeleton")
+def test_invocation_carries_user_notes():
+    pass
+
+
+# @spec ROUTE-BUILD-003
+@pytest.mark.skip(reason="skeleton")
+def test_spec_writer_mode_exceptions_for_repeat_and_drift():
+    pass
+
+
+# @spec ROUTE-BUILD-031
+@pytest.mark.skip(reason="skeleton")
+def test_reconcile_pass_restores_and_clears_after_reconcile_opts():
+    pass
+
+
+# @spec ROUTE-BLK-023
+@pytest.mark.skip(reason="skeleton")
+def test_ruling_with_empty_route_to_in_repair_appends_delta_then_user_notes():
+    pass
+
+
+# @spec ROUTE-BLK-026
+@pytest.mark.skip(reason="skeleton")
+def test_queued_repair_notes_are_delta_then_user_notes():
+    pass
+
+
+# @spec ROUTE-BLK-014
+@pytest.mark.skip(reason="skeleton")
+def test_findings_signoff_notes_append_to_that_blockers_repair_items():
+    pass
+
+
+# @spec ROUTE-BLK-027
+@pytest.mark.skip(reason="skeleton")
+def test_redispatch_notes_end_with_the_approve_answers_notes():
+    pass
+
+
+# @spec ROUTE-HC-002
+@pytest.mark.skip(reason="skeleton")
+def test_human_code_approval_notes_follow_the_approval_id():
+    pass
+
+
+# @spec ROUTE-NOTE-001
+@pytest.mark.skip(reason="skeleton")
+def test_plan_approval_and_edit_window_notes_are_recorded_in_user_notes():
+    pass
+
+
+# @spec ROUTE-NOTE-002
+@pytest.mark.skip(reason="skeleton")
+def test_every_dispatch_carries_all_user_notes_oldest_first():
+    pass
+
+
+# @spec ROUTE-NOTE-003
+@pytest.mark.skip(reason="skeleton")
+def test_user_notes_entries_are_never_changed_or_removed():
+    pass
+
+
+# @spec ROUTE-NOTE-004
+@pytest.mark.skip(reason="skeleton")
+def test_blank_notes_count_as_no_notes():
+    pass
+
+
+# @spec ROUTE-NOTE-005
+@pytest.mark.skip(reason="skeleton")
+def test_edit_window_before_verify_final_refuses_notes():
+    pass
+
+
+# @spec ROUTE-NOTE-006
+@pytest.mark.skip(reason="skeleton")
+def test_ready_for_qa_approval_with_empty_scope_refuses_notes():
+    pass
+
+
+# @spec ROUTE-NOTE-007
+@pytest.mark.skip(reason="skeleton")
+def test_council_signoff_option_with_empty_route_to_refuses_notes_on_failure_blockers():
+    pass
+
+
+# @spec ROUTE-NOTE-008
+@pytest.mark.skip(reason="skeleton")
+def test_report_approval_and_skip_refuse_notes():
+    pass
+
+
+# @spec ROUTE-NOTE-009
+@pytest.mark.skip(reason="skeleton")
+def test_commit_check_human_code_approval_refuses_notes():
+    pass
+
+
+# @spec ROUTE-NOTE-010
+@pytest.mark.skip(reason="skeleton")
+def test_pauses_that_cannot_carry_notes_refuse_them():
+    pass
+
+
+# @spec ROUTE-NOTE-011
+@pytest.mark.skip(reason="skeleton")
+def test_refused_notes_return_event_invalid_and_change_no_state():
+    pass
+
+
+# @spec ROUTE-NOTE-012
+@pytest.mark.skip(reason="skeleton")
+def test_other_invalidity_is_reported_before_the_notes_refusal():
+    pass
+
+
+# @spec ROUTE-NOTE-013
+@pytest.mark.skip(reason="skeleton")
+def test_importable_function_returns_the_notes_refusal_without_changing_state():
+    pass
+
+
+# @spec ROUTE-REPEAT-001
+@pytest.mark.skip(reason="skeleton")
+def test_call_without_event_repeats_mode_notes_and_context_refs():
+    pass
+
+
+# @spec ROUTE-REPEAT-002
+@pytest.mark.skip(reason="skeleton")
+def test_repeated_dispatch_has_new_id_head_base_and_current_scope_and_user_notes():
+    pass
+
+
+# @spec ROUTE-REPEAT-003
+@pytest.mark.skip(reason="skeleton")
+def test_repeated_or_restored_context_refs_list_each_file_once_in_order():
+    pass
+
+
+# @spec ROUTE-REPEAT-004
+@pytest.mark.skip(reason="skeleton")
+def test_drift_while_dispatched_takes_the_repeat_as_next_phase():
+    pass
+
+
+# @spec ROUTE-REPEAT-005
+@pytest.mark.skip(reason="skeleton")
+def test_guard_turning_a_repeat_into_verify_final_drops_notes_refs_and_mode():
+    pass
+
+
+# @spec ROUTE-DRIFT-002
+@pytest.mark.skip(reason="skeleton")
+def test_drift_sets_after_reconcile_and_its_opts_then_reconciles():
+    pass
+
+
+# @spec ROUTE-DRIFT-012
+@pytest.mark.skip(reason="skeleton")
+def test_after_reconcile_opts_hold_the_next_dispatchs_notes_refs_and_mode():
+    pass
+
+
+# @spec ROUTE-DRIFT-013
+@pytest.mark.skip(reason="skeleton")
+def test_reconcile_pass_dispatches_with_the_stored_opts():
+    pass
+
+
+# @spec ROUTE-DRIFT-016
+@pytest.mark.skip(reason="skeleton")
+def test_restored_planning_dispatch_takes_mode_from_current_config():
+    pass
+
+
+# @spec ROUTE-DRIFT-017
+@pytest.mark.skip(reason="skeleton")
+def test_missing_after_reconcile_opts_dispatch_a_plain_phase():
+    pass
+
+
+# @spec ROUTE-DRIFT-014
+@pytest.mark.skip(reason="skeleton")
+def test_drift_before_report_or_ci_watch_stores_no_opts():
+    pass
+
+
+# @spec ROUTE-DRIFT-015
+@pytest.mark.skip(reason="skeleton")
+def test_report_notes_lost_to_drift_move_to_user_notes():
+    pass
+
+
+# @spec ROUTE-DRIFT-007
+@pytest.mark.skip(reason="skeleton")
+def test_drift_at_close_reconciles_with_no_opts():
+    pass
+
+
+# @spec ROUTE-PAUSE-002
+@pytest.mark.skip(reason="skeleton")
+def test_answer_with_refused_notes_is_event_invalid():
+    pass
