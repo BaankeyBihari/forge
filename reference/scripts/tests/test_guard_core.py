@@ -648,6 +648,7 @@ def test_heredoc_body_lines_are_checked(ctx):
         "cat <<EOF\ngit push\nEOF",
         "cat <<'EOF'\n  git push\nEOF",
     ])
+    assert_allowed(ctx, ["python3 - <<'EOF'\nx = (  # it's\n 1)\nEOF"])
 
 
 # @spec GUARD-CMD-024
@@ -705,6 +706,11 @@ def assert_raises(ctx, message, commands):
 ])
 def test_unreadable_quoted_substitution_heredoc_raises(ctx, message, commands):
     assert_raises(ctx, message, commands)
+
+
+# @spec GUARD-CMD-026
+def test_paren_inside_the_delimiter_of_a_delimiter_prefix_line_is_allowed(ctx):
+    assert_allowed(ctx, ['echo "$(cat <<\'E)\'\nE)x\nE)\n)"'])
 
 
 # @spec GUARD-CMD-027
@@ -1247,6 +1253,7 @@ def test_keywords_and_repeated_env_before_the_command_word_are_skipped(ctx):
         "! if FOO=1 then git push",
         "env A=1 env -i B=2 git push",
         "do env A=1 git push",
+        "for i in 1; do git push; done",
     ])
     assert_allowed(ctx, [
         "echo then git push",
@@ -1262,8 +1269,12 @@ def test_comment_after_a_case_pattern_paren_is_dropped(ctx):
         "case x in a)# ; git push\n;; esac",
         "case x in\n a)# don't\n ls;; esac",
         "case x in a) ls;; b)# ; git push\n;; esac",
+        "case b in\na)# don't\nls;;\nesac",
     ])
-    assert_blocked(ctx, ["case x in a)# c\ngit push;; esac"])
+    assert_blocked(ctx, [
+        "case x in a)# c\ngit push;; esac",
+        "case b in\na)# don't\nls;;\nb) git push;;\nc)# isn't\nls;;\nesac",
+    ])
 
 
 # @spec GUARD-CMD-019
@@ -1273,6 +1284,11 @@ def test_hash_in_a_double_bracket_pattern_group_is_kept(ctx):
         "[[ a == (#i)A ]]; git push",
         "[[ a = ( #b) ]]; git push",
         "[[ a != (b|(#c)) ]]; git push",
+        "[[ a =~ (b) ]]; git push",
+        "[[ a =~ (#b) ]]; git push",
+        "[[ a =~ (b|#c) ]]; git push",
+        "[[ a == (#b)a ]]; git push",
+        "[[ a =~ '(#b)' ]]; git push",
     ])
     assert_allowed(ctx, [
         "[[ $l =~ ^(#|$) ]] && echo c",
@@ -1282,7 +1298,7 @@ def test_hash_in_a_double_bracket_pattern_group_is_kept(ctx):
 
 # @spec GUARD-CMD-020
 def test_command_in_a_process_substitution_is_checked(ctx):
-    assert_blocked(ctx, ["cat <(git push)", "diff <(ls) <(git push)", "echo >(git push)"])
+    assert_blocked(ctx, ["cat <(git push)", "diff <(ls) <(git push)", "echo >(git push)", "tee >(git push)"])
 
 
 # @spec GUARD-CMD-023
@@ -1322,6 +1338,10 @@ def test_redirect_descriptors_and_targets_are_dropped_with_the_operator(ctx):
         "then >f git push",
         "echo >\ngit push",  # a separator before the target: it is no target
         "cat < <(git push)",  # <( starts a process substitution
+        ">/dev/null git push",
+        "</dev/null git push",
+        "2>&1 git push",
+        "git push >/dev/null",
     ])
     assert_blocked(ctx, ["git push >log --force"], agent="forge-publisher")
     assert_allowed(ctx, [
@@ -1373,6 +1393,7 @@ def test_dollar_quoted_escapes_are_decoded(ctx):
         "bash -c $'bash -c \\'git push\\''",
         "bash -c $'bash -c \\\"git push\\\"'",
         "bash -c $'git pu\\\\sh'",  # \\ is one backslash, which the inner shell removes
+        "bash -c $'git push'",
     ])
     assert_allowed(ctx, [
         "git $'pu\\sh'",  # an unknown escape stays as written
@@ -1462,6 +1483,9 @@ def test_command_around_an_unquoted_expansion_is_checked_whole(ctx):
         "git commit -F =(cat m) --amend",
         "git commit -m $(echo $(date)) --amend",
         "$(true) git push",  # the command as written is still checked
+        "git commit -m ${x:-;} --amend",
+        "git commit -m $((1|2)) --amend",
+        'git commit -m "$(date)" --amend',
     ])
     assert_blocked(ctx, [
         "git push $(echo origin) --force",
@@ -1479,6 +1503,7 @@ def test_text_inside_an_unquoted_expansion_is_checked_as_a_command(ctx):
         "echo ${y:-$(git commit -F <(ls) --amend)}",
         "echo $(git commit -m \";\" $(date) --amend)",
         "echo ${x:-;git push}",
+        "x=${ git push; }",
     ])
     assert_blocked(ctx, ["echo $(git push $(echo origin) --force)"], agent="forge-publisher")
 
