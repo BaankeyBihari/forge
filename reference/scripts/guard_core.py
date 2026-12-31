@@ -287,6 +287,7 @@ def _scan(command):
     cased = False  # a bracket other than a plain (...) that held `case` has closed
     word_at = at = 0
     cond = None  # where the open [[ is
+    cond_depth = 0  # open brackets at the [[
     operator = False  # the next word is a pattern
     pattern = None  # [open brackets at its start, its start, holds a substitution]
     i, n = 0, len(command)
@@ -307,14 +308,15 @@ def _scan(command):
         if c in WORD_END and not in_dq:
             word = command[word_at:at].replace("\\\n", "")
             word_at = i
-            if word == "[[" and cond is None:
-                cond = at
-            elif word == "]]":
-                cond, operator, pattern = None, False, None
-            elif word in ("=~", "==", "=", "!=") and cond is not None:
-                operator = True
-            if pattern and c in " \t\n" and len(stack) <= pattern[0]:
-                pattern = None
+            if not pattern or len(stack) <= pattern[0]:  # words inside a pattern's brackets change nothing
+                if word == "[[" and cond is None:
+                    cond, cond_depth = at, len(stack)
+                elif word == "]]" and len(stack) <= cond_depth:
+                    cond, operator, pattern = None, False, None
+                elif word in ("=~", "==", "=", "!=") and cond is not None:
+                    operator = True
+                if pattern and c in " \t\n":
+                    pattern = None
         if operator and c not in " \t\n#" and not command.startswith("\\\n", at):
             operator, pattern = False, [len(stack), at, False]
         if c == "\\" and i < n:
