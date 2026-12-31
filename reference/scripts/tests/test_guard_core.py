@@ -1533,3 +1533,14 @@ def test_hash_after_an_escaped_paren_in_a_double_bracket_pattern_starts_no_comme
     assert_allowed(ctx, ["[[ -n x &&\na =~ (x\\)#) ]]; ls"])
     assert_blocked(ctx, ["[[ -n x &&\na =~ (x\\)#) ]]; git push"])
     assert_value_error(ctx, ["[[ -n x &&\na =~ ((x\\\\)#) ]]; ls"])  # the backslash is escaped, not the )
+    # continued lines between ) and # do not hide the ) from the check
+    assert_value_error(ctx, [
+        "[[ a =~ (b $( (:)\\\n# don't\n)) ]]\ngit push\n# it's",
+        "[[ a =~ (b $( (:)\\\n\\\n# don't\n)) ]]\ngit push\n# it's",
+    ])
+    assert_allowed(ctx, ["[[ -n x &&\na =~ (x\\)\\\n#) ]]; ls"])
+
+
+# @spec GUARD-CMD-039
+def test_continued_line_inside_a_substitution_opener_keeps_the_command_whole(ctx):
+    assert_blocked(ctx, ["git commit -F <\\\n(cat m) --amend"])
