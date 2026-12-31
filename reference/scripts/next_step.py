@@ -816,6 +816,12 @@ def report_done(ctx):
 # --------------------------------------------------------------- user events
 
 
+# @spec ROUTE-NOTE-013
+def notes_refusal(state, decision, option=None):
+    """The refusal message notes given with this answer to the pending pause would meet, or None."""
+    raise NotImplementedError
+
+
 # @spec ROUTE-PAUSE-002, ROUTE-BUILD-006, ROUTE-BUILD-022, ROUTE-BUILD-025, ROUTE-BLK-007, ROUTE-BLK-008
 # @spec ROUTE-HC-002, ROUTE-HC-003, ROUTE-DRIFT-006, ROUTE-LIMIT-005, ROUTE-DISP-008, ROUTE-BUILD-005
 # @spec ROUTE-BUILD-036, ROUTE-BUILD-037, ROUTE-BLK-022, ROUTE-SHAPE-011
