@@ -1443,6 +1443,8 @@ def test_hash_after_an_unmatched_paren_following_a_bracketed_case_raises(ctx):
         "x=$(case x in x) ls;; esac)#b; git push",
         "cat <(case x in x) ls;; esac)#b; git push",
         "x=$(cat <<E\n1) first\nE\n)#b; git push",
+        "x=$(cat <\\\n<E\n1) first\nE\n)#b; git push",  # << split over two lines
+        "echo $(ca\\\nse x in x) echo b;; esac)#b; git push",  # case split over two lines
         ": <(( : x=1 #)\n))#d|git push",
         "$( ()#(\n))#|git push",
     ])
