@@ -325,7 +325,7 @@ def _scan(command):
             continue
         starts_word = prev in ("", " ", "\t", "\n", ";", "&", "|", "(", ")", "))", "<", ">")
         # a # in a pattern group that may be a real comment blocks the call
-        if c == "#" and not in_dq and (starts_word or command[at - 1:at] == ")") \
+        if c == "#" and not in_dq and (starts_word or command[prev_at:at] == ")") \
                 and any(f[4] for f in stack[qsub or 0:]):
             line_end = command.find("\n", i)
             if "\n" in command[cond or 0:at] or (pattern and pattern[2]) \
