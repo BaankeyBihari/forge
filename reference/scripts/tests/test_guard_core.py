@@ -1467,8 +1467,7 @@ def test_double_bracket_pattern_groups_hide_no_later_command(ctx):
 
 # @spec GUARD-CMD-038, GUARD-CMD-041
 def test_push_after_a_double_bracket_pattern_on_the_line_after_the_operator_is_blocked(ctx):
-    assert_blocked(ctx, ["[[ a ==\n(b)#d ]]; git push"])
-    assert_value_error(ctx, ["[[ a ==\n(#b)a ]]; git push"])
+    assert_blocked(ctx, ["[[ a ==\n(b)#d ]]; git push", "[[ a ==\n(#b)a ]]; git push"])
 
 
 # @spec GUARD-CMD-039
@@ -1513,14 +1512,15 @@ def test_unclear_comment_in_a_double_bracket_pattern_raises(ctx):
     assert_value_error(ctx, [
         # an apostrophe in the comment would pair with a later one and hide the push
         "[[ a =~ (b $(echo b # don't\n)) ]]\ngit push\necho 'x'",
-        "[[ -n x &&\na =~ (#b) ]]; git push",  # a newline between [[ and #
-        "[[ a =~ (b #c\n) ]]; git push",  # no ) and ]] after it on its line
-        "[[ a =~ (#b); git push",
-        "[[ a =~ $(ls)(#b) ]]; git push",  # a substitution earlier in the pattern
-        "[[ a == <(ls)(#b) ]]; git push",
-        "[[ a =~ ((\n#b)) ]]; git push",
+        "[[ a =~ (b #c\n) ]]; git push",  # a newline follows the #
     ])
     assert_blocked(ctx, [
+        # no newline follows the #, so there is no later line to hide
+        "[[ -n x &&\na =~ (#b) ]]; git push",
+        "[[ a =~ (#b); git push",
+        "[[ a =~ $(ls)(#b) ]]; git push",
+        "[[ a == <(ls)(#b) ]]; git push",
+        "[[ a =~ ((\n#b)) ]]; git push",
         "[[ a =~ ((#b)) ]]; git push",
         "[[ -n a && # don't\n-n b ]]\ngit push",  # a comment outside any pattern
         "[[ a =~ (b)\n]]; git push",
@@ -1532,7 +1532,7 @@ def test_unclear_comment_in_a_double_bracket_pattern_raises(ctx):
 def test_hash_after_an_escaped_paren_in_a_double_bracket_pattern_starts_no_comment(ctx):
     assert_allowed(ctx, ["[[ -n x &&\na =~ (x\\)#) ]]; ls"])
     assert_blocked(ctx, ["[[ -n x &&\na =~ (x\\)#) ]]; git push"])
-    assert_value_error(ctx, ["[[ -n x &&\na =~ ((x\\\\)#) ]]; ls"])  # the backslash is escaped, not the )
+    assert_value_error(ctx, ["[[ -n x &&\na =~ ((x\\\\)#) ]]; ls\nls"])  # the backslash is escaped, not the )
     # continued lines between ) and # do not hide the ) from the check
     assert_value_error(ctx, [
         "[[ a =~ (b $( (:)\\\n# don't\n)) ]]\ngit push\n# it's",
@@ -1549,8 +1549,15 @@ def test_words_inside_a_double_bracket_pattern_end_neither_it_nor_the_double_bra
         "[[ a =~ (b $([[ x ]]; echo # don't ) ]]\n)) ]]\ngit push\n# it's",
         "[[ a == (b $(x == y # don't ) ]]\n)) ]]\ngit push\n# it's",
         "[[ a =~ (b $(echo = b # don't ) ]]\n)) ]]\ngit push\n# it's",
+        # zsh's =(...) directly after an operator or a word of the [[ ]]
+        "! [[ a =~ =(: # don't ) ]]\n) ]]\ngit push\n# it's",
+        "! [[ a = =(: # don't ) ]]\n) ]]\ngit push\n# it's",
+        "! [[ =(: # don't ) ]]\n) ]]\ngit push\n# it's",
+        "! [[ -f =(: # don't ) ]]\n) ]]\ngit push\n# it's",
+        "! [[ -n x && =(: # don't ) ]]\n) ]]\ngit push\n# it's",
     ])
     assert_blocked(ctx, [
+        "[[ a =~(b)(#d) ]]; git push",
         '[[ "$(echo ]])" =~ (b)(#d) ]]; git push',
         '[[ "$(echo ]])" == (#b)a ]]; git push',
     ])
