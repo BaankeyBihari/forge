@@ -666,6 +666,104 @@ def test_apostrophes_in_quoted_substitution_comments_do_not_hide_a_push(ctx):
     assert_blocked(ctx, ['x="$(\n# don\'t\nls\n)"; git push; y="$(\n# isn\'t\nls\n)"'])
 
 
+def assert_raises(ctx, message, commands):
+    for command in commands:
+        with pytest.raises(ValueError, match=message):
+            bash(ctx, "forge-dev", command)
+
+
+# @spec GUARD-CMD-026
+@pytest.mark.parametrize("message, commands", [
+    ("has no delimiter line", [
+        'x="$(cat <<EOF\nbody\n)"',
+        'x="$(cat <<EOF\nbody EOF\n EOF\nEOFx"',
+        'x="$(cat <<EOF',
+    ]),
+    (r"\$\( closes before its here-document body starts", [
+        'x="$(cat <<EOF)"\nbody\nEOF',
+        'x="$( (cat <<EOF) )"\nEOF',
+    ]),
+    (r"starts with the delimiter and holds a \)", [
+        'x="$(cat <<EOF\nEOF)\nEOF\n)"',
+        'x="$(cat <<EOF\nEOF x)\nEOF\n)"',
+    ]),
+    ("is not a plain word", [  # empty and unquoted, or holds $, backquote, backslash, or newline
+        'x="$(cat <<\n)"',
+        'x="$(cat << ;)"',
+        'x="$(cat <<$X\n$X\n)"',
+        "x=\"$(cat <<'$X'\n$X\n)\"",
+        'x="$(cat <<a`b`\n)"',
+        "x=\"$(cat <<'a`b'\na`b\n)\"",
+        "x=\"$(cat <<'a\\b'\na\\b\n)\"",
+        'x="$(cat <<a\\\\b\na\\b\n)"',
+        "x=\"$(cat <<'a\nb'\na\nb\n)\"",
+    ]),
+    ("delimiter starts with #", [
+        'x="$(cat <<#x\n#x\n)"',
+        'x="$(cat << #EOF\n#EOF\n)"',
+    ]),
+])
+def test_unreadable_quoted_substitution_heredoc_raises(ctx, message, commands):
+    assert_raises(ctx, message, commands)
+
+
+# @spec GUARD-CMD-027
+def test_hash_or_heredoc_inside_backquotes_and_double_quotes_raises(ctx):
+    assert_raises(ctx, "cannot tell where a comment inside double quotes ends", [
+        'echo "`ls # x`"',  # double quotes outermost
+        'echo `echo "$(ls # x\n)"`',  # backquotes outermost
+    ])
+    assert_raises(ctx, "cannot tell where a here-document inside double quotes ends", [
+        'echo "`cat <<EOF\nbody\nEOF\n`"',
+        'echo `echo "$(cat <<EOF\nbody\nEOF\n)"`',
+    ])
+    # ${ }, arithmetic, or an extended pattern open inside the double quotes: no error
+    assert_blocked(ctx, [
+        'echo "`echo ${x:- #}`"; git push',
+        'echo "`echo $[ 1 #2 ]`"; git push',
+        'echo "`echo @( #)`"; git push',
+    ])
+
+
+# @spec GUARD-CMD-028
+@pytest.mark.parametrize("operator, body", [
+    # quotes and escaping backslashes are removed from the delimiter
+    ("<<EOF", "don't\nEOF"),
+    ("<<'EOF'", "don't\nEOF"),
+    ('<<"EOF"', "don't\nEOF"),
+    ("<<\\EOF", "don't\nEOF"),
+    ('<<E"O"F', "don't\nEOF"),
+    ("<<'a b'", "don't\na b"),
+    # only a line equal to the delimiter ends the body
+    ("<<EOF", "EOFx\n EOF\nx EOF\ndon't\nEOF"),
+    # <<- removes leading tabs, << does not
+    ("<<-EOF", "don't\n\t\tEOF"),
+    ("<<-'EOF'", "don't\n\tEOF"),
+    ("<<EOF", "\tEOF\ndon't\nEOF"),
+    # an unquoted delimiter joins a line ending in an unescaped backslash to the next
+    ("<<EOF", "don't\nEO\\\nF"),
+    ("<<EOF", "x\\\nEOF\ndon't\nEOF"),
+    ("<<EOF", "don't\nx\\\\\nEOF"),  # an escaped backslash does not join
+    # a quoted or escaped delimiter does not
+    ("<<'EOF'", "don't\nx\\\nEOF"),
+    ("<<\\EOF", "don't\nx\\\nEOF"),
+    ('<<E"O"F', "don't\nx\\\nEOF"),
+    ("<<'EOF'", "EO\\\nF\ndon't\nEOF"),
+])
+def test_heredoc_body_ends_at_its_delimiter_line(ctx, operator, body):
+    assert_blocked(ctx, [f'x="$(cat {operator}\n{body}\n)"; git push'])
+
+
+# @spec GUARD-CMD-029
+def test_hash_inside_quoted_double_parentheses_raises(ctx):
+    assert_raises(ctx, "cannot tell where a comment inside double quotes ends", [
+        'echo "$((1 #2))"',
+        'echo "$( ((1 #2)) )"',
+        'echo "$(\n((ls) # x\n)\n)"',
+        'echo "$(( $(ls # x\n) ))"',  # open further out, still inside the quotes
+    ])
+
+
 # @spec GUARD-CMD-023
 def test_escaped_quote_does_not_end_a_dollar_quoted_string(ctx):
     assert_blocked(ctx, ["echo $'it\\'s # x'; git push"])
