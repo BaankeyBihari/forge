@@ -321,11 +321,13 @@ def _scan(command):
             if command[i] != "\n":
                 out.append(c + command[i].translate(HIDE))
                 prev = "w"
+            else:
+                at = prev_at  # so prev_at looks past continued lines
             i += 1
             continue
         starts_word = prev in ("", " ", "\t", "\n", ";", "&", "|", "(", ")", "))", "<", ">")
         # a # in a pattern group that may be a real comment blocks the call
-        if c == "#" and not in_dq and (starts_word or command[prev_at:at] == ")") \
+        if c == "#" and not in_dq and (starts_word or command[prev_at:at].replace("\\\n", "") == ")") \
                 and any(f[4] for f in stack[qsub or 0:]):
             line_end = command.find("\n", i)
             if "\n" in command[cond or 0:at] or (pattern and pattern[2]) \
