@@ -50,7 +50,7 @@ A proxy between Claude Code and the model can shorten long command output: it dr
 - **Notes and the user's requests.** Reading the invocation writes each one to its own file in the workstream's state directory and prints only the paths.
 - **The approved draft.** A script writes the draft's title and body to files, and the reporter sends those files. After sending, a script compares the live text with the draft, and a report counts as sent only when the script has recorded that they match. When they differ, the workstream stops for the user.
 
-An agent that still receives a note, finding, draft, or context file shortened gets the full text before it changes, commits, or sends anything, and returns an error when it cannot. No script can check that an agent read a file, so this part is an instruction; the draft, which leaves the machine, is the part a script checks.
+An agent that still receives a note, finding, draft, or context file shortened, or receives the current body of a pull request it is updating that way, gets the full text before it drafts, changes, commits, or sends anything, and returns an error when it cannot. No script can check that an agent read a file, so this part is an instruction; the draft, which leaves the machine, is the part a script checks.
 
 ### Git as the provenance record
 
