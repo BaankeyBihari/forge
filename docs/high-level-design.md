@@ -145,7 +145,6 @@ Read access goes to the scout, write access to the reporter. An adapter's MCP to
 
 ```text
 rev                          # upstream pins: one entry per dependency, a main-branch commit
-VERSION                      # Forge's version, yyyy.m.count (2026.11.1 is the first release of November 2026)
 reference/                   # CLI-neutral
   trackers.json              # tracker index: one entry per tracker adapter
   scripts/                   # resolve_state.py, next_step.py, verify_gate.py, guard_core.py,
