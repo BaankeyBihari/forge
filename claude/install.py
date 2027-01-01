@@ -312,17 +312,30 @@ def skill_sources():
     return skills
 
 
-# @spec INST-SRC-009, INST-SRC-010
+# @spec INST-SRC-009, INST-SRC-010, INST-SRC-011, INST-SRC-012, INST-SRC-013, INST-SRC-014
 def read_version():
-    path = CHECKOUT / "VERSION"
+    def run(*args):
+        result = git(*args, cwd=CHECKOUT)
+        if result.returncode != 0:
+            raise LookupError(f"git {args[0]} failed: {result.stderr.strip()}")
+        return result.stdout.strip()
+
     try:
-        text = path.read_text()
-    except OSError as e:
-        raise Refuse("SOURCE_INVALID", f"{path} cannot be read: {e}") from e
-    version = text[:-1] if text.endswith("\n") else text
-    if not re.fullmatch(r"[0-9]{4}\.([1-9]|1[0-2])\.[1-9][0-9]*", version):
-        raise Refuse("SOURCE_INVALID", f"{path} must hold one line yyyy.m.count, such as 2026.11.1")
-    return version
+        if real(run("rev-parse", "--show-toplevel")) != str(CHECKOUT):
+            raise LookupError(f"{CHECKOUT} is not the root of its own git repository")
+        names = run("for-each-ref", "--merged", "HEAD", "--format=%(refname:strip=2)", "refs/tags").splitlines()
+        tags = [n for n in names if re.fullmatch(r"[0-9]{4}\.([1-9]|1[0-2])\.[1-9][0-9]*", n)]
+        if not tags:
+            raise LookupError("no release tag is reachable from HEAD")
+        # ponytail: one rev-list per release tag (git describe neither takes a regex nor breaks ties
+        # by version); walk the history once if the number of releases makes this slow.
+        # Nearest first, then the numerically highest.
+        distance, _, tag = min((int(run("rev-list", "--count", f"refs/tags/{t}..HEAD")),
+                                [-int(part) for part in t.split(".")], t) for t in tags)
+        return f"{tag}-{distance}-g{run('rev-parse', '--short', 'HEAD')}" if distance else tag
+    except LookupError as e:
+        warn(f"Forge's version is unknown: {e}")
+        return "unknown"
 
 
 def walk_skill(directory, rel, stack, files):

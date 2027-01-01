@@ -57,7 +57,7 @@ Any other combination, a repeated option, a missing option value, an unknown pre
 
 ### Git
 
-Every install and `--vendor` run needs the `git` command (else `GIT_MISSING`): the installer asks git whether a path is inside a working tree, whether a target is tracked, and what the checkout's state is.
+Every install and `--vendor` run needs the `git` command (else `GIT_MISSING`): the installer asks git whether a path is inside a working tree, whether a target is tracked, and what the checkout's state and release tags are.
 
 ### State directory
 
@@ -67,7 +67,7 @@ A state directory inside a git working tree (git reports the directory, or its n
 
 ## Source Tree
 
-The installer reads only `claude/`, `rev`, and `VERSION`:
+The installer reads only `claude/`, `rev`, and the checkout's git state:
 
 | Source | What it is |
 |---|---|
@@ -78,7 +78,19 @@ The installer reads only `claude/`, `rev`, and `VERSION`:
 
 The checkout is the directory containing `claude/install.py`. Each directory directly under `claude/skills/` is one skill of the same name. Copying follows every link, so each installed skill holds real files. At every depth, directories named `tests` or `__pycache__` and every file or directory whose name starts with `.` are not copied. `guard_paths.py` is copied into the installed Commander skill's `scripts/`, beside `guard_core.py`, and imports it from its own directory. A broken or cyclic link, a skill directory named `tests` or starting with `.`, a missing `claude/skills/forge/`, or a `guard_paths.py` already present in the Commander skill's `scripts/` refuses with `SOURCE_INVALID`.
 
-`VERSION` at the checkout's root holds Forge's version as one line `yyyy.m.count`: the year, the month without a leading zero, and the release's count within that month starting at `1`, so `2026.11.1` is the first release of November 2026. It is bumped by hand at each release. A missing `VERSION`, or one whose content apart from a trailing newline does not match that form, refuses with `SOURCE_INVALID`. The installer records the version as `version` and writes it into the plugin's `plugin.json`.
+Forge's version comes from the checkout's release tags. A release tag is a git tag, lightweight or annotated, whose whole name has the form `yyyy.m.count`: the year, the month without a leading zero, and the release's count within that month starting at `1`, so `2026.11.1` is the first release of November 2026. This form is the contract between `scripts/next-version.sh`, which computes each release's tag, and the installer, which reads it. Any other tag (`v2026.11.1`, `nightly`, `2026.11.01`) is ignored, even when it is nearer.
+
+| Checkout | `version` | Warning |
+|---|---|---|
+| `HEAD` carries a release tag | the tag: `2026.11.1` | none |
+| `HEAD` is past the nearest release tag reachable from it | the tag, the number of commits since it, and the abbreviated `HEAD` commit: `2026.11.1-5-gabc1234` | none |
+| No release tag is reachable from `HEAD`: before the first release, or a shallow clone without the tag | `unknown` | gives the reason |
+| The checkout is not the root of its own git repository: a source archive, or a copy inside another repository | `unknown`, never the surrounding repository's tags | gives the reason |
+| A git command fails: no commit yet, or git refuses the directory's ownership | `unknown` | gives the reason |
+
+The nearest release tag is the one with the fewest commits reachable from `HEAD` but not from the tag. Of several equally near, as when they share a commit, the numerically highest wins (`2026.11.10` over `2026.11.9`). The install goes ahead in every row. Uncommitted changes do not alter `version`; they show only in `source_dirty`.
+
+The installer records this string as `version` and writes the same string into the plugin's `plugin.json`. It identifies a build for a reader and is not for ordering or equality: the abbreviated commit's length can differ between clones, and a clone that never fetched the newest tag names an older one. `source_sha` is the field to compare.
 
 The installer records the checkout's real path as `source` and its `HEAD` commit as `source_sha`. When `git status --porcelain` reports anything under `claude/` or `reference/` (untracked files included), the install proceeds, records `source_dirty: true`, and prints a warning. When the checkout is not a git repository, `source_sha` and `source_dirty` are `null`.
 
@@ -128,7 +140,7 @@ The build is a local marketplace rooted at `<state dir>/plugin/`:
   .claude-plugin/marketplace.json   # {"name": "forge-local", "owner": {"name": "Forge"},
                                     #  "plugins": [{"name": "forge", "source": "./forge"}]}
   forge/
-    .claude-plugin/plugin.json      # {"name": "forge", "version": "<VERSION>"}
+    .claude-plugin/plugin.json      # {"name": "forge", "version": "<version>"}
     skills/  agents/
     hooks/hooks.json
 ```
@@ -336,7 +348,9 @@ Each step prints one line to stdout, every line starting with `forge-installer: 
 | Running workstreams that block a change | Every held lock under the install's state directory | Only workstreams of the affected repository | Simple and safe; matching workstreams to repositories needs state beyond the lock, for a rare case of shared state directories. |
 | Backup restore | Never | Restore the backup on uninstall | Restoring would discard every settings change made after the install. |
 | Overlapping installs | Refuse and name the `--uninstall` command | Replace the old install automatically | Removing another install is the user's call (*Stop over guess*). |
-| Version source | `VERSION` at the checkout root, bumped by hand | The latest `vYYYY.M.N` git tag; computed from the commit date and a count of that month's commits | A file works outside git and in a dirty checkout and is read with no tooling; computing it would make every commit a version. |
+| Version source | The checkout's release tags | A `VERSION` file at the checkout root, bumped by hand; computed from the commit date and a count of that month's commits | The release workflow already computes the tag, so a release needs no file edit and the installed version cannot lag behind it. A file also works outside git, but it goes stale between bumps; an install from outside git goes ahead as `unknown` instead. Computing it would make every commit a version. |
+| Version between releases | `<tag>-<commits since>-g<abbreviated commit>`, the `git describe` form | `<tag>+<commits since>.g<abbreviated commit>`; the last tag alone | The form is git's own and names the commit. Read as semver it sorts before its release, which the `+` form avoids, but no Forge script compares versions. The last tag alone would report unreleased code as the release, and `plugin.json` has no commit field to tell them apart. |
+| No usable release tag | Install with `unknown` and a warning | Refuse with `SOURCE_INVALID` | Refusing would block every install before the first release and every install from a source archive, over a field no Forge script reads back. |
 | `rev` format | JSON | Line-based text | Parsed by the standard library with no format rules of Forge's own. |
 
 ## Open Questions & Future Decisions
