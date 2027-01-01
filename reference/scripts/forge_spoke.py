@@ -7,6 +7,8 @@ Design: docs/intent/spokes/protocol/protocol-design.md. Specs: docs/intent/spoke
     forge_spoke.py commit     --state PATH --dispatch ID --message-file FILE [--stage STAGE]
     forge_spoke.py finish     --state PATH --dispatch ID
     forge_spoke.py scope      --state PATH
+    forge_spoke.py draft-files  --state PATH --dispatch ID
+    forge_spoke.py compare-sent --state PATH --dispatch ID --live FILE [--url URL] [--author LOGIN]
 
 Prints one JSON object with a status and exits 0; a usage error exits 2 with the message on stderr.
 """
@@ -375,6 +377,22 @@ def scope(state, repo):
             "remaining": manifest.get("remaining")}
 
 
+# @spec SPOKE-PROTO-FILES-001, SPOKE-PROTO-FILES-002, SPOKE-PROTO-FILES-003, SPOKE-PROTO-FILES-004
+# @spec SPOKE-PROTO-FILES-005, SPOKE-PROTO-FILES-006, SPOKE-PROTO-FILES-007, SPOKE-PROTO-FILES-008
+# @spec SPOKE-PROTO-FILES-009
+def draft_files(state, sd):
+    raise NotImplementedError
+
+
+# @spec SPOKE-PROTO-SENT-001, SPOKE-PROTO-SENT-002, SPOKE-PROTO-SENT-003, SPOKE-PROTO-SENT-004
+# @spec SPOKE-PROTO-SENT-005, SPOKE-PROTO-SENT-006, SPOKE-PROTO-SENT-007, SPOKE-PROTO-SENT-008
+# @spec SPOKE-PROTO-SENT-009, SPOKE-PROTO-SENT-010, SPOKE-PROTO-SENT-011, SPOKE-PROTO-SENT-012
+# @spec SPOKE-PROTO-SENT-013, SPOKE-PROTO-SENT-014, SPOKE-PROTO-SENT-015, SPOKE-PROTO-SENT-016
+# @spec SPOKE-PROTO-SENT-017
+def compare_sent(state, sd, live, url, author):
+    raise NotImplementedError
+
+
 # --------------------------------------------------------------------------- CLI
 
 
@@ -383,7 +401,7 @@ def scope(state, repo):
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="forge_spoke.py")
     sub = parser.add_subparsers(dest="command", required=True)
-    for name in ("invocation", "commit", "finish", "scope"):
+    for name in ("invocation", "commit", "finish", "scope", "draft-files", "compare-sent"):
         p = sub.add_parser(name)
         p.add_argument("--state", required=True)
         if name != "scope":
@@ -391,6 +409,10 @@ def main(argv=None):
         if name == "commit":
             p.add_argument("--message-file", required=True)
             p.add_argument("--stage")
+        if name == "compare-sent":
+            p.add_argument("--live", required=True)
+            p.add_argument("--url")
+            p.add_argument("--author")
     args = parser.parse_args(argv)  # exits 2 on usage errors
     message = None
     if args.command == "commit":
@@ -409,6 +431,10 @@ def main(argv=None):
         result = {"status": "NOT_DISPATCHED", "detail": f"dispatch {args.dispatch} is not outstanding"}
     elif args.command == "invocation":
         result = invocation(state)
+    elif args.command == "draft-files":
+        result = draft_files(state, Path(args.state).resolve().parent)
+    elif args.command == "compare-sent":
+        result = compare_sent(state, Path(args.state).resolve().parent, args.live, args.url, args.author)
     else:
         try:
             repo = verify_gate.Repo(state["identity"]["worktree_path"])
