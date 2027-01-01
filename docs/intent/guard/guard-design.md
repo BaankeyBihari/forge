@@ -139,8 +139,8 @@ Outside double quotes the body's start and end are found the same way, to know w
 
 - a `<<` is taken for a here-document only while nothing but `(...)`, `$(...)`, process substitutions, and array assignments is open around it, and not in the body of another here-document, where a `<<` is often plain text (`cout << x`);
 - a body may start after the `$(...)` or `(...)` that holds its `<<` has closed, as in `(cat <<E)`;
-- a body with no delimiter line runs to the end of the text and raises no error. The text inside an unquoted `$(...)` is checked on its own, and a lone `)` in a body (`1) first`) cuts that text short, before the delimiter line;
-- the scan raises an error when the delimiter or a body line is one of the unclear forms listed below for double quotes, and when a bracket other than a plain `(...)` opened after the `<<` is still open at the newline where the body would start. The shell starts the body there after `x=(`, but not inside `$(...)`, and the scan does not tell every such form apart.
+- a body with no delimiter line runs to the end of the text and raises no error for that. The text inside an unquoted `$(...)` is checked on its own, and a lone `)` in a body (`1) first`) cuts that text short, before the delimiter line;
+- the scan raises an error when the delimiter or a body line is one of the unclear forms listed below for double quotes, and when a backquote pair or a bracket other than a plain `(...)` opened after the `<<` is still open at the newline where the body would start. The shell starts the body there after `x=(`, but not inside `$(...)`, and the scan does not tell every such form apart.
 
 Inside double quotes, the scan raises an error, which blocks the call, where a wrong guess about the end of a body or comment could hide a command:
 
@@ -156,7 +156,7 @@ Claude Code cancels a hook that runs too long and lets the tool call go on, so a
 
 - the scan raises an error when more than 20 double-quoted strings, backquote pairs, and brackets are open at once. `((` and `$((` count as two;
 - each distinct command string is checked once per call, however many readings lead to it;
-- a `bash -c` inside more than five others raises an error, since its command string would otherwise go unchecked.
+- a sixth `bash -c` nested inside five others raises an error, since checking stops at that depth and its command string would otherwise go unchecked.
 
 Ordinary commands nest a few levels deep. With these rules the time grows with the length of the command: 100,000 characters inside 15 `$(...)` take under 3 seconds.
 
