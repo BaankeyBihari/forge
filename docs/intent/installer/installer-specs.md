@@ -38,8 +38,11 @@ Design: `installer-design.md`. Implementation: `claude/installer.sh` (entry poin
 - [x] **INST-SRC-005**: The installer shall record the checkout's real path as `source` and its `HEAD` commit as `source_sha`, with `source_sha` `null` when the checkout is not a git repository.
 - [x] **INST-SRC-006**: While `git status --porcelain` reports any path under the checkout's `claude/` or `reference/`, untracked paths included, the installer shall record `source_dirty` true and print a warning, and shall still install; otherwise it shall record `source_dirty` false, or `null` when the checkout is not a git repository.
 - [x] **INST-SRC-007**: The installer shall take as the checkout the directory containing `claude/install.py`.
-- [x] **INST-SRC-009**: The installer shall read Forge's version from `VERSION` at the checkout's root and record it as `version`.
-- [x] **INST-SRC-010**: If `VERSION` at the checkout's root is missing or, apart from one trailing newline, does not match `^[0-9]{4}\.([1-9]|1[0-2])\.[1-9][0-9]*$`, then the installer shall refuse with `SOURCE_INVALID`.
+- [ ] **INST-SRC-009**: When the checkout's `HEAD` commit carries a release tag (INST-SRC-011), the installer shall record that tag's name as `version`.
+- [ ] **INST-SRC-010**: If no release tag (INST-SRC-011) is reachable from the checkout's `HEAD`, the checkout is not the root of its own git repository, or a git command the installer runs to find the version fails, then the installer shall record `version` as `unknown`, print a warning giving the reason, and still install.
+- [ ] **INST-SRC-011**: The installer shall count as a release tag only a git tag, lightweight or annotated, whose whole name matches `^[0-9]{4}\.([1-9]|1[0-2])\.[1-9][0-9]*$`.
+- [ ] **INST-SRC-012**: When the checkout's `HEAD` commit carries no release tag (INST-SRC-011) and at least one is reachable from it, the installer shall record as `version` `<tag>-<n>-g<sha>`, `<tag>` being the nearest release tag, `<n>` the number of commits reachable from `HEAD` but not from that tag, and `<sha>` git's abbreviated `HEAD` commit.
+- [ ] **INST-SRC-013**: When several release tags (INST-SRC-011) are equally near `HEAD`, the installer shall use the one that is highest when year, month, and count are compared in that order as numbers.
 - [x] **INST-SRC-008**: If a link under `claude/skills/` is broken or cyclic, a directory directly under `claude/skills/` is named `tests` or starts with `.`, `claude/skills/forge/` is missing, or the Commander skill's source `scripts/` already holds a `guard_paths.py` or a `forge_install.json`, then the installer shall refuse with `SOURCE_INVALID`.
 
 ## Plain-files targets
@@ -59,7 +62,7 @@ Design: `installer-design.md`. Implementation: `claude/installer.sh` (entry poin
 ## Plugin
 
 - [x] **INST-PLUG-001**: Where the install is the plugin, the installer shall write the plugin to `<state dir>/plugin/forge/` and a marketplace file `<state dir>/plugin/.claude-plugin/marketplace.json` naming marketplace `forge-local` with one plugin `forge` at source `./forge`.
-- [x] **INST-PLUG-002**: Where the install is the plugin, the installer shall write `<state dir>/plugin/forge/.claude-plugin/plugin.json` holding `{"name": "forge", "version": <version>}`, `<version>` being the version read per INST-SRC-009.
+- [x] **INST-PLUG-002**: Where the install is the plugin, the installer shall write `<state dir>/plugin/forge/.claude-plugin/plugin.json` holding `{"name": "forge", "version": <version>}`, `<version>` being the same string it records as `version` in the install record.
 - [x] **INST-PLUG-003**: Where the install is the plugin, the installer shall write `<state dir>/plugin/forge/hooks/hooks.json` registering one `PreToolUse` command hook, no matcher, whose command is `FORGE_HOME=<state dir> python3 "${CLAUDE_PLUGIN_ROOT}"/skills/forge/scripts/guard_paths.py` with the state directory quoted by `shlex.quote`, and with no `onFailure` field.
 - [x] **INST-PLUG-004**: Where the install is the plugin, the installer shall write generated agent profiles without a `hooks:` block.
 - [x] **INST-PLUG-005**: If a plugin install runs without a `claude` command on `PATH`, then the installer shall refuse with `CLAUDE_MISSING`.
