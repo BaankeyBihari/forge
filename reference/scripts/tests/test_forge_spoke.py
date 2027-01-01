@@ -2458,12 +2458,14 @@ def test_stopping_sends_sigterm_then_sigkill_after_the_grace_time(rt, tmp_path):
     script = tmp_path / "stubborn.py"
     script.write_text(
         "import os, signal, time\n"
-        f"out = open({str(beats)!r}, 'w', buffering=1)\n"
-        "signal.signal(signal.SIGTERM, lambda *a: out.write(f'term {time.time()}\\n'))\n"
-        "out.write(f'pid {os.getpid()}\\n')\n"
+        # os.write, because a signal handler may not re-enter a buffered file's write
+        f"fd = os.open({str(beats)!r}, os.O_WRONLY | os.O_CREAT | os.O_APPEND)\n"
+        "say = lambda text: os.write(fd, text.encode())\n"
+        "signal.signal(signal.SIGTERM, lambda *a: say(f'term {time.time()}\\n'))\n"
+        "say(f'pid {os.getpid()}\\n')\n"
         "end = time.time() + 20\n"
         "while time.time() < end:\n"
-        "    out.write(f'beat {time.time()}\\n')\n"
+        "    say(f'beat {time.time()}\\n')\n"
         "    time.sleep(0.05)\n")
     out = rt.start(f"exec '{sys.executable}' '{script}'", limit=1.5, grace=1.5)
     assert (out["status"], out["processes_gone"]) == ("TIMED_OUT", True)
