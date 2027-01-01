@@ -11,10 +11,15 @@ ASSUMPTIONS about shapes the specs leave open:
 
 import ast
 import copy
+import fcntl
 import json
 import os
+import shlex
 import shutil
+import signal
+import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -26,6 +31,7 @@ from conftest import (
     git,
     head,
     init_repo,
+    load_module,
     read_state,
     run_script,
     write_state,
@@ -205,6 +211,7 @@ def ok(summary="done", **fields):
     ("commit", "NOTHING_STAGED"),
     ("finish", "ENVELOPE_MISSING"),
     ("scope", "OK"),
+    ("run-tests", "NO_COMMAND"),
 ])
 def test_subcommands_print_one_json_object_and_exit_zero(ws, command, expected):
     ws.dispatch("forge-dev")
@@ -255,7 +262,7 @@ def test_unparsable_or_non_object_state_is_state_invalid(ws, content):
 
 
 # @spec SPOKE-PROTO-CLI-004
-@pytest.mark.parametrize("command", ["invocation", "commit", "finish"])
+@pytest.mark.parametrize("command", ["invocation", "commit", "finish", "run-tests"])
 def test_other_dispatch_id_is_not_dispatched(ws, command):
     ws.dispatch("forge-dev")
     (ws.sd / "msg.txt").write_text("Add work\n")
@@ -264,7 +271,7 @@ def test_other_dispatch_id_is_not_dispatched(ws, command):
 
 
 # @spec SPOKE-PROTO-CLI-004
-@pytest.mark.parametrize("command", ["invocation", "commit", "finish"])
+@pytest.mark.parametrize("command", ["invocation", "commit", "finish", "run-tests"])
 def test_no_outstanding_dispatch_is_not_dispatched(ws, command):
     ws.dispatch("forge-dev", dispatched=False)
     (ws.sd / "msg.txt").write_text("Add work\n")
@@ -2129,3 +2136,561 @@ def test_compare_sent_answers_with_the_first_failure_that_applies(ws, case):
         res = ws.run("compare-sent", "--live", absent)
         assert res.returncode == 2
         assert "author" in res.stderr
+
+
+# ------------------------------------------------------------------ run-tests
+#
+# The limits are read at call time from forge_spoke.RUN_LIMIT (600), WAIT_LIMIT (100), and STOP_GRACE (5,
+# both the SIGTERM-to-SIGKILL time and the time to see the group empty). The tests shorten them in a child
+# that imports the script, and the starter passes the supervisor its limit and grace as arguments, which
+# may be fractions of a second.
+
+SHORT_LIMITS = """
+import sys
+sys.path.insert(0, sys.argv[1])
+import forge_spoke
+for name, value in zip(("RUN_LIMIT", "WAIT_LIMIT", "STOP_GRACE"), sys.argv[2:5]):
+    assert hasattr(forge_spoke, name), "forge_spoke." + name + " is not defined"
+    setattr(forge_spoke, name, float(value))
+sys.exit(forge_spoke.main(sys.argv[5:]))
+"""
+
+
+class Runs:
+    """run-tests calls against one workstream, and the files its runs leave."""
+
+    def __init__(self, ws, tmp_path):
+        self.ws = ws
+        self.tmp = tmp_path
+        self.gate = tmp_path / "release"
+
+    def argv(self, args, limit=20, wait=15, grace=1, dispatch=DISPATCH, scripts=SCRIPTS):
+        return [sys.executable, "-B", "-c", SHORT_LIMITS, str(scripts), str(limit), str(wait), str(grace),
+                "run-tests", "--state", str(self.ws.sp), "--dispatch", dispatch, *map(str, args)]
+
+    def call(self, *args, env=None, stdin="", **kw):
+        return subprocess.run(self.argv(args, **kw), cwd=self.ws.repo, input=stdin, capture_output=True,
+                              text=True, env={**os.environ, **(env or {})}, timeout=30)
+
+    def report(self, *args, **kw):
+        res = self.call(*args, **kw)
+        assert res.returncode == 0, res.stderr
+        return json.loads(res.stdout)
+
+    def start(self, command, **kw):
+        return self.report("--command", command, **kw)
+
+    def wait_for(self, run=1, k=1, **kw):
+        return self.report("--run", run, "--wait", k, **kw)
+
+    def path(self, suffix, dispatch=DISPATCH):
+        return self.ws.sd / "envelopes" / f"{dispatch}.{suffix}"
+
+    def record(self, n=1):
+        return json.loads(self.path(f"test-run-{n}.json").read_text())
+
+    def put_record(self, n, dispatch=DISPATCH, **fields):
+        self.path(f"test-run-{n}.json", dispatch).write_text(
+            json.dumps({"run": n, "command": "true", "status": "RUNNING", **fields}))
+        self.path(f"test-run-{n}.log", dispatch).write_text("earlier output\n")
+
+    def records(self):
+        return sorted(p.name for p in (self.ws.sd / "envelopes").glob("*.test-run-*.json"))
+
+    def locked(self):
+        try:
+            fd = os.open(self.path("test-run.lock"), os.O_RDWR)
+        except (FileNotFoundError, IsADirectoryError):
+            return False
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            return True
+        finally:
+            os.close(fd)
+        return False
+
+    def gated(self, before="true", after="true"):
+        """A command that runs `before`, waits for release() (at most 20 s), then runs `after`."""
+        path = self.tmp / f"gated-{len(list(self.tmp.glob('gated-*')))}.sh"
+        path.write_text(f"{before}\nn=0\nwhile [ ! -e '{self.gate}' ] && [ $n -lt 400 ]; do\n"
+                        f"  sleep 0.05\n  n=$((n+1))\ndone\n{after}\n")
+        return f"sh '{path}'"
+
+    def release(self):
+        self.gate.write_text("")
+
+
+def until(condition, seconds=10):
+    deadline = time.monotonic() + seconds
+    while not condition():
+        assert time.monotonic() < deadline, "condition was not met in time"
+        time.sleep(0.02)
+
+
+def pid_in(path):
+    until(lambda: path.is_file() and path.read_text().endswith("\n"))
+    return int(path.read_text())
+
+
+def alive(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+@pytest.fixture
+def rt(ws, tmp_path):
+    ws.dispatch("forge-qa")
+    runs = Runs(ws, tmp_path)
+    yield runs
+    runs.release()
+    until(lambda: not runs.locked(), 30)
+
+
+def marker_command(tmp_path):
+    """(command, marker): the command creates the marker, so its absence shows nothing was started."""
+    marker = tmp_path / "started"
+    return f"touch '{marker}'", marker
+
+
+def assert_nothing_started(rt, marker):
+    time.sleep(0.5)
+    assert not marker.exists()
+    assert not rt.locked()
+
+
+# @spec SPOKE-PROTO-RUN-011, SPOKE-PROTO-RUN-012, SPOKE-PROTO-RUN-013
+def test_run_limits_are_600_100_and_5_seconds():
+    module = load_module("forge_spoke")
+    assert (module.RUN_LIMIT, module.WAIT_LIMIT, module.STOP_GRACE) == (600, 100, 5)
+
+
+# @spec SPOKE-PROTO-RUN-001, SPOKE-PROTO-RUN-014
+def test_start_runs_the_command_with_sh_in_the_worktree_with_empty_input(rt, tmp_path):
+    out = rt.start('a=one; echo "$a" && pwd -P; wc -c', stdin="typed into the call\n")
+    assert (out["status"], out["run"], out["exit_code"]) == ("EXITED", 1, 0)
+    lines = Path(out["log"]).read_text().split()
+    assert lines == ["one", str(Path(rt.ws.repo).resolve()), "0"]
+
+
+# @spec SPOKE-PROTO-RUN-001
+def test_runs_of_a_dispatch_are_numbered_from_one_past_the_highest(rt):
+    rt.put_record(7, dispatch="d-other", status="EXITED", exit_code=0)
+    assert [rt.start("true")["run"] for _ in range(3)] == [1, 2, 3]
+    rt.put_record(9, status="EXITED", exit_code=0)
+    assert rt.start("true")["run"] == 10
+
+
+# @spec SPOKE-PROTO-RUN-002
+@pytest.mark.parametrize("args, expected", [([], "from-config"), (["--command", "echo from-option"], "from-option")],
+                         ids=["config", "option"])
+def test_command_option_wins_over_config_test_command(rt, args, expected):
+    rt.ws.dispatch("forge-qa", config={"test_command": "echo from-config"})
+    out = rt.report(*args)
+    assert out["status"] == "EXITED"
+    assert out["command"] == f"echo {expected}"
+    assert out["tail"].strip() == expected
+
+
+# @spec SPOKE-PROTO-RUN-003, SPOKE-PROTO-RUN-020
+@pytest.mark.parametrize("config", [{}, {"test_command": None}, {"test_command": "  \n"}],
+                         ids=["missing", "null", "blank"])
+def test_no_command_and_no_test_command_is_no_command(rt, config):
+    rt.ws.dispatch("forge-qa", config=config)
+    assert rt.report()["status"] == "NO_COMMAND"
+    assert rt.records() == []
+    assert not rt.locked()
+
+
+# @spec SPOKE-PROTO-RUN-004
+@pytest.mark.parametrize("command", ["git push", "sh -c 'git push'", "gh issue create", "echo 'unclosed"])
+def test_a_command_the_guard_would_block_or_cannot_read_is_refused(rt, tmp_path, command):
+    start, marker = marker_command(tmp_path)
+    full = f"{start}; {command}"
+    for args, config in ([["--command", full], {}], [[], {"test_command": full}]):
+        rt.ws.dispatch("forge-qa", config=config)
+        out = rt.report(*args)
+        assert out["status"] == "COMMAND_REFUSED"
+        assert out["detail"]
+    assert rt.records() == []
+    assert_nothing_started(rt, marker)
+
+
+# @spec SPOKE-PROTO-RUN-004
+def test_the_command_is_checked_for_the_dispatched_agent(rt):
+    assert rt.start("git push")["status"] == "COMMAND_REFUSED"
+    rt.ws.dispatch("forge-publisher")
+    out = rt.start("git push")  # the repository has no remote: git itself fails
+    assert out["status"] == "EXITED"
+    assert out["exit_code"] != 0
+
+
+# @spec SPOKE-PROTO-RUN-004
+@pytest.mark.parametrize("index", ["{bad", None, "{}"], ids=["invalid", "missing", "valid"])
+def test_an_invalid_tracker_index_refuses_every_command(rt, tmp_path, index):
+    scripts = tmp_path / "scriptscopy"
+    scripts.mkdir()
+    for p in SCRIPTS.glob("*.py"):
+        shutil.copy(p, scripts)
+    if index is not None:
+        (scripts / "trackers.json").write_text(index)
+    out = rt.start("true", scripts=scripts)
+    if index == "{}":
+        assert out["status"] == "EXITED"
+    else:
+        assert out["status"] == "COMMAND_REFUSED"
+        assert "trackers.json" in out["detail"]
+        assert rt.records() == []
+
+
+# @spec SPOKE-PROTO-RUN-005, SPOKE-PROTO-RUN-020
+def test_a_start_during_a_run_is_already_running(rt, tmp_path):
+    command = rt.gated()
+    first = rt.start(command, wait=0.2)
+    assert first["status"] == "RUNNING"
+    second, marker = marker_command(tmp_path)
+    began = time.monotonic()
+    out = rt.start(second, wait=15)
+    assert time.monotonic() - began < 10
+    assert (out["status"], out["run"], out["command"]) == ("ALREADY_RUNNING", 1, command)
+    assert shlex.split(out["next"]) == shlex.split(first["next"])
+    # the earlier answers win over ALREADY_RUNNING
+    assert rt.report()["status"] == "NO_COMMAND"
+    assert rt.start("git push")["status"] == "COMMAND_REFUSED"
+    assert rt.records() == [f"{DISPATCH}.test-run-1.json"]
+    assert not marker.exists()
+
+
+# @spec SPOKE-PROTO-RUN-005
+def test_starts_at_the_same_moment_start_one_run(rt, tmp_path):
+    ran = tmp_path / "ran"
+    command = rt.gated(before=f"echo x >> '{ran}'")
+    procs = [subprocess.Popen(rt.argv(["--command", command], wait=0.5), cwd=rt.ws.repo, text=True,
+                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+             for _ in range(4)]
+    results = [(p.communicate(timeout=30), p.returncode) for p in procs]
+    assert [code for _, code in results] == [0] * 4, [err for (_, err), _ in results]
+    statuses = sorted(json.loads(out)["status"] for (out, _), _ in results)
+    assert statuses == ["ALREADY_RUNNING"] * 3 + ["RUNNING"]
+    assert ran.read_text() == "x\n"
+    assert rt.records() == [f"{DISPATCH}.test-run-1.json"]
+
+
+# @spec SPOKE-PROTO-RUN-006, SPOKE-PROTO-RUN-007
+def test_record_and_lock_while_running_and_after(rt, tmp_path):
+    seen = tmp_path / "seen.json"
+    command = rt.gated(before=f"cat '{rt.path('test-run-1.json')}' > '{seen}'")
+    assert rt.start(command, wait=0.5)["status"] == "RUNNING"
+    until(lambda: seen.is_file() and seen.read_text().strip())
+    for record in (json.loads(seen.read_text()), rt.record()):
+        assert (record["run"], record["command"], record["status"]) == (1, command, "RUNNING")
+    assert rt.locked()
+    inode = rt.path("test-run-1.json").stat().st_ino
+    rt.release()
+    assert rt.wait_for()["status"] == "EXITED"
+    assert (rt.record()["status"], rt.record()["exit_code"]) == ("EXITED", 0)
+    assert rt.path("test-run-1.json").stat().st_ino != inode  # renamed over, not rewritten in place
+    until(lambda: not rt.locked())
+    assert sorted(p.name for p in (rt.ws.sd / "envelopes").iterdir()) == [
+        f"{DISPATCH}.test-run-1.json", f"{DISPATCH}.test-run-1.log", f"{DISPATCH}.test-run.lock"]
+
+
+# @spec SPOKE-PROTO-RUN-008
+def test_log_holds_standard_output_and_standard_error(rt):
+    out = rt.start("echo to-out; echo to-err >&2; exit 3")
+    assert Path(out["log"]) == rt.path("test-run-1.log").resolve()
+    assert Path(out["log"]).read_text() == "to-out\nto-err\n"
+
+
+# @spec SPOKE-PROTO-RUN-009
+def test_a_run_outlives_the_call_that_is_killed_with_its_process_group(rt, tmp_path):
+    started = tmp_path / "started"
+    starter = subprocess.Popen(rt.argv(["--command", rt.gated(before=f"touch '{started}'", after="exit 4")]),
+                               cwd=rt.ws.repo, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL, start_new_session=True)
+    until(started.exists)
+    os.killpg(starter.pid, signal.SIGKILL)
+    starter.wait()
+    assert rt.locked()
+    rt.release()
+    out = rt.wait_for()
+    assert (out["status"], out["exit_code"]) == ("EXITED", 4)
+
+
+# @spec SPOKE-PROTO-RUN-010
+@pytest.mark.parametrize("command, exit_code", [
+    ("true", 0), ("exit 7", 7), ("kill -TERM $$", 128 + signal.SIGTERM), ("kill -KILL $$", 128 + signal.SIGKILL),
+], ids=["zero", "nonzero", "sigterm", "sigkill"])
+def test_exited_records_the_commands_own_exit_status(rt, command, exit_code):
+    out = rt.start(command)
+    assert (out["status"], out["exit_code"]) == ("EXITED", exit_code)
+    assert rt.record()["exit_code"] == exit_code
+
+
+# @spec SPOKE-PROTO-RUN-010, SPOKE-PROTO-RUN-012
+@pytest.mark.parametrize("trap", ["", "trap '' TERM; "], ids=["honours-term", "ignores-term"])
+def test_processes_left_in_the_group_are_stopped_before_the_result(rt, tmp_path, trap):
+    pidfile = tmp_path / "left.pid"
+    script = tmp_path / "leave.sh"
+    script.write_text(f"{trap}sleep 20 &\necho $! > '{pidfile}'\nexit 2\n")
+    out = rt.start(f"sh '{script}'", grace=0.5)
+    assert (out["status"], out["exit_code"]) == ("EXITED", 2)
+    assert not alive(pid_in(pidfile))
+
+
+# @spec SPOKE-PROTO-RUN-011, SPOKE-PROTO-RUN-014
+def test_a_run_at_the_limit_is_stopped_and_timed_out(rt, tmp_path):
+    pidfile = tmp_path / "child.pid"
+    out = rt.start(f"echo begun; sleep 20 & echo $! > '{pidfile}'; wait", limit=1)
+    assert (out["status"], out["processes_gone"], out["run"]) == ("TIMED_OUT", True, 1)
+    assert "exit_code" not in out and "exit_code" not in rt.record()
+    assert out["tail"].strip() == "begun"
+    assert not alive(pid_in(pidfile))
+    again = rt.wait_for()
+    assert (again["status"], again["processes_gone"]) == ("TIMED_OUT", True)
+
+
+# @spec SPOKE-PROTO-RUN-012
+def test_stopping_sends_sigterm_then_sigkill_after_the_grace_time(rt, tmp_path):
+    beats = tmp_path / "beats"
+    script = tmp_path / "stubborn.py"
+    script.write_text(
+        "import os, signal, time\n"
+        f"out = open({str(beats)!r}, 'w', buffering=1)\n"
+        "signal.signal(signal.SIGTERM, lambda *a: out.write(f'term {time.time()}\\n'))\n"
+        "out.write(f'pid {os.getpid()}\\n')\n"
+        "end = time.time() + 20\n"
+        "while time.time() < end:\n"
+        "    out.write(f'beat {time.time()}\\n')\n"
+        "    time.sleep(0.05)\n")
+    out = rt.start(f"exec '{sys.executable}' '{script}'", limit=1.5, grace=1.5)
+    assert (out["status"], out["processes_gone"]) == ("TIMED_OUT", True)
+    lines = [line.split() for line in beats.read_text().splitlines() if len(line.split()) == 2]
+    pid = next(int(v) for k, v in lines if k == "pid")
+    term = next(float(v) for k, v in lines if k == "term")
+    last = max(float(v) for k, v in lines if k == "beat")
+    assert last - term >= 1.0  # it had the grace time after SIGTERM
+    assert not alive(pid)  # and ignoring it did not save it
+
+
+# @spec SPOKE-PROTO-RUN-013
+def test_a_run_still_going_returns_running_with_the_next_wait(rt):
+    command = rt.gated(after="echo finished")
+    out = rt.start(command, wait=0.3)
+    assert (out["status"], out["run"], out["command"]) == ("RUNNING", 1, command)
+    assert Path(out["log"]) == rt.path("test-run-1.log").resolve()
+
+    def options(text):
+        words = shlex.split(text)
+        script = next(w for w in words if w.endswith("forge_spoke.py"))
+        assert Path(script).resolve() == (SCRIPTS / "forge_spoke.py").resolve()
+        rest = words[words.index(script) + 1:]
+        assert rest[0] == "run-tests"
+        return dict(zip(rest[1::2], rest[2::2]))
+
+    def expected(k):
+        return {"--state": str(rt.ws.sp.resolve()), "--dispatch": DISPATCH, "--run": "1", "--wait": str(k)}
+
+    got = options(out["next"])
+    got["--state"] = str(Path(got["--state"]).resolve())
+    assert got == expected(1)
+    later = rt.wait_for(1, 5, wait=0.3)
+    assert later["status"] == "RUNNING"
+    assert options(later["next"])["--wait"] == "6"
+    rt.release()
+    until(lambda: not rt.locked())
+    done = subprocess.run(["sh", "-c", later["next"]], cwd=rt.ws.repo, capture_output=True, text=True, timeout=30)
+    assert done.returncode == 0, done.stderr
+    assert json.loads(done.stdout)["status"] == "EXITED"
+
+
+# @spec SPOKE-PROTO-RUN-013
+def test_next_is_shell_quoted(tmp_path, repo):
+    odd = Workstream(tmp_path / "state dir with 'quote' and $x", repo)
+    odd.dispatch("forge-qa")
+    rt = Runs(odd, tmp_path)
+    try:
+        words = shlex.split(rt.start(rt.gated(), wait=0.2)["next"])
+        assert Path(words[words.index("--state") + 1]).resolve() == odd.sp.resolve()
+    finally:
+        rt.release()
+        until(lambda: not rt.locked(), 30)
+
+
+# @spec SPOKE-PROTO-RUN-014
+def test_a_wait_returns_as_soon_as_the_run_has_a_result(rt):
+    assert rt.start(rt.gated(), wait=0.3)["status"] == "RUNNING"
+    waiter = subprocess.Popen(rt.argv(["--run", 1, "--wait", 1], wait=25), cwd=rt.ws.repo, text=True,
+                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    time.sleep(0.5)
+    assert waiter.poll() is None
+    rt.release()
+    out, err = waiter.communicate(timeout=10)
+    assert waiter.returncode == 0, err
+    assert json.loads(out)["status"] == "EXITED"
+
+
+# @spec SPOKE-PROTO-RUN-014
+def test_a_result_is_returned_as_often_as_asked_and_after_later_runs(rt):
+    first = rt.start("echo one; exit 5")
+    rt.start("echo two")
+    for k in (1, 2, 3, 4, 5):
+        again = rt.wait_for(1, k)
+        for key in ("status", "run", "command", "log", "tail", "exit_code"):
+            assert again[key] == first[key], key
+    assert (first["status"], first["exit_code"], first["tail"].strip()) == ("EXITED", 5, "one")
+
+
+# @spec SPOKE-PROTO-RUN-014
+def test_a_recorded_timed_out_keeps_processes_gone_false(rt):
+    rt.put_record(1, status="TIMED_OUT", processes_gone=False)
+    out = rt.wait_for()
+    assert (out["status"], out["processes_gone"]) == ("TIMED_OUT", False)
+    assert out["tail"].strip() == "earlier output"
+
+
+# @spec SPOKE-PROTO-RUN-015
+def test_a_running_record_with_no_supervisor_is_lost(rt):
+    rt.put_record(1, command="make test")
+    out = rt.wait_for()
+    assert (out["status"], out["run"], out["command"]) == ("LOST", 1, "make test")
+    assert Path(out["log"]) == rt.path("test-run-1.log").resolve()
+    assert out["tail"].strip() == "earlier output"
+    assert "exit_code" not in out
+    assert rt.start("true")["run"] == 2  # a lost run is not going
+
+
+# @spec SPOKE-PROTO-RUN-007, SPOKE-PROTO-RUN-015
+def test_a_killed_supervisor_leaves_a_lost_run_and_nothing_is_signalled(rt, tmp_path):
+    supervisor_pid, test_pid = tmp_path / "supervisor.pid", tmp_path / "test.pid"
+    command = f"echo $PPID > '{supervisor_pid}'; echo $$ > '{test_pid}'; exec sleep 20"
+    assert rt.start(command, wait=0.3)["status"] == "RUNNING"
+    child = pid_in(test_pid)
+    try:
+        os.kill(pid_in(supervisor_pid), signal.SIGKILL)
+        until(lambda: not rt.locked())  # the test command, still alive, did not inherit the lock
+        assert alive(child)
+        out = rt.wait_for()
+        assert out["status"] == "LOST"
+        assert "exit_code" not in out
+        time.sleep(0.2)
+        assert alive(child)
+    finally:
+        os.killpg(child, signal.SIGKILL)  # the test command leads its own process group
+
+
+# @spec SPOKE-PROTO-RUN-016
+@pytest.mark.parametrize("content, expected", [
+    (b"".join(b"line %d\n" % i for i in range(30)), "".join(f"line {i}\n" for i in range(10, 30))),
+    (b"short\n", "short\n"),
+    (b"a" * 500 + b"b" * 2500, "b" * 2000),
+    (b"\xff\xfeok\n", "\ufffd\ufffdok\n"),
+], ids=["last-20-lines", "whole", "last-2000-characters", "not-utf-8"])
+def test_tail_is_the_end_of_the_log(rt, tmp_path, content, expected):
+    source = tmp_path / "output.bin"
+    source.write_bytes(content)
+    tail = rt.start(f"cat '{source}'")["tail"]
+    assert len(tail) <= 2000
+    assert tail.rstrip("\n") == expected.rstrip("\n")
+
+
+# @spec SPOKE-PROTO-RUN-017
+def test_a_wait_for_a_run_the_dispatch_does_not_have_is_run_not_found(rt):
+    rt.put_record(2, dispatch="d-other", status="EXITED", exit_code=0)
+    assert rt.wait_for(1)["status"] == "RUN_NOT_FOUND"
+    rt.start("true")
+    assert rt.wait_for(2)["status"] == "RUN_NOT_FOUND"
+
+
+# @spec SPOKE-PROTO-RUN-018, SPOKE-PROTO-RUN-020
+@pytest.mark.parametrize("args", [
+    ["--run", "1"], ["--wait", "1"], ["--command", "true", "--run", "1", "--wait", "1"],
+    ["--command", ""], ["--command", "  "],
+    ["--run", "0", "--wait", "1"], ["--run", "1", "--wait", "0"], ["--run", "-1", "--wait", "1"],
+    ["--run", "1.5", "--wait", "1"], ["--run", "1", "--wait", "x"],
+], ids=["run-alone", "wait-alone", "command-with-run", "blank", "spaces", "run-0", "wait-0", "run-negative",
+        "run-fraction", "wait-word"])
+@pytest.mark.parametrize("dispatch", [DISPATCH, "d-stale"])
+def test_run_tests_usage_errors_exit_2_and_start_nothing(rt, tmp_path, args, dispatch):
+    command, marker = marker_command(tmp_path)
+    rt.ws.dispatch("forge-qa", config={"test_command": command})
+    res = rt.call(*args, dispatch=dispatch)
+    assert res.returncode == 2, res.stdout + res.stderr
+    assert res.stderr.strip() and "invalid choice" not in res.stderr
+    assert rt.records() == []
+    assert_nothing_started(rt, marker)
+
+
+# @spec SPOKE-PROTO-CLI-004, SPOKE-PROTO-RUN-020
+@pytest.mark.parametrize("args", [[], ["--command", "git push"], ["--run", "1", "--wait", "1"], None],
+                         ids=["no-command", "refused", "wait", "start"])
+def test_not_dispatched_run_tests_changes_and_starts_nothing(rt, tmp_path, args):
+    command, marker = marker_command(tmp_path)
+    before = snapshot(rt.ws)
+    out = rt.report(*(["--command", command] if args is None else args), dispatch="d-stale")
+    assert out["status"] == "NOT_DISPATCHED"
+    assert_nothing_started(rt, marker)
+    assert snapshot(rt.ws) == before
+
+
+# @spec SPOKE-PROTO-RUN-019
+def test_run_tests_creates_only_the_record_the_log_and_the_lock(rt):
+    before = snapshot(rt.ws)
+    assert rt.start("echo hi")["status"] == "EXITED"
+    until(lambda: not rt.locked())
+    rt.wait_for()
+    after = snapshot(rt.ws)
+    assert after[1:] == before[1:]  # refs, status, index, HEAD
+    assert all(after[0].get(path) == data for path, data in before[0].items())
+    assert sorted(Path(p).name for p in set(after[0]) - set(before[0])) == [
+        f"{DISPATCH}.test-run-1.json", f"{DISPATCH}.test-run-1.log", f"{DISPATCH}.test-run.lock"]
+
+
+# @spec SPOKE-PROTO-CLI-006
+def test_run_tests_needs_only_git_and_sh_on_path(rt, tmp_path):
+    bindir = tmp_path / "gitsh"
+    bindir.mkdir()
+    for tool in ("git", "sh"):
+        (bindir / tool).symlink_to(shutil.which(tool))
+    out = rt.start("echo hi", env={"PATH": str(bindir)})
+    assert (out["status"], out["exit_code"]) == ("EXITED", 0)
+
+
+# @spec SPOKE-PROTO-CLI-007
+@pytest.mark.parametrize("blocked_file", ["test-run.lock", "test-run-1.log"])
+def test_run_tests_that_cannot_write_its_files_exits_2(rt, tmp_path, blocked_file):
+    rt.path(blocked_file).mkdir()
+    command, marker = marker_command(tmp_path)
+    res = rt.call("--command", command)
+    assert res.returncode == 2, res.stdout + res.stderr
+    assert res.stderr.strip() and "invalid choice" not in res.stderr
+    assert_nothing_started(rt, marker)
+
+
+# @spec SPOKE-PROTO-FIN-024
+@pytest.mark.parametrize("envelope", [
+    ok(status="PASS"), ok(status="ERROR", escalation={"details": "cannot go on"}),
+], ids=["pass", "error"])
+def test_finish_reports_a_test_run_that_is_going(rt, envelope):
+    rt.ws.dispatch("forge-verifier")
+    assert rt.start("true")["status"] == "EXITED"
+    assert rt.start(rt.gated(), wait=0.3)["status"] == "RUNNING"
+    assert rt.ws.report("finish")["status"] == "ENVELOPE_MISSING"
+    out = rt.ws.finish(envelope)
+    assert out["status"] == "INVALID"
+    assert any("run" in p and "2" in p for p in out["problems"]), out["problems"]
+    assert rt.ws.envelope() == envelope
+    rt.release()
+    until(lambda: not rt.locked())
+    assert rt.ws.finish(envelope)["status"] == "FINISHED"
+
+
+# @spec SPOKE-PROTO-FIN-024
+def test_finish_ignores_lost_runs_and_other_dispatches_runs(rt):
+    rt.ws.dispatch("forge-verifier")
+    rt.put_record(1)  # RUNNING with no supervisor: lost, not going
+    rt.put_record(1, dispatch="d-other")
+    assert rt.ws.finish(ok(status="PASS"))["status"] == "FINISHED"

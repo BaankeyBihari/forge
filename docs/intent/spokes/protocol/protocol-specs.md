@@ -6,13 +6,13 @@ Specs under *Skill instructions* describe what the `forge-spoke` skill tells eve
 
 ## Invocation
 
-- [ ] **SPOKE-PROTO-CLI-001**: `forge_spoke.py` shall provide the subcommands `invocation`, `commit`, `run-tests`, `finish`, `scope`, `draft-files`, and `compare-sent`, print exactly one JSON object with a `status` to stdout, and exit `0` for every status.
+- [x] **SPOKE-PROTO-CLI-001**: `forge_spoke.py` shall provide the subcommands `invocation`, `commit`, `run-tests`, `finish`, `scope`, `draft-files`, and `compare-sent`, print exactly one JSON object with a `status` to stdout, and exit `0` for every status.
 - [x] **SPOKE-PROTO-CLI-002**: If `forge_spoke.py` is called with an unknown subcommand or missing or invalid arguments, then it shall exit `2` with a message on stderr.
 - [x] **SPOKE-PROTO-CLI-003**: If the `--state` file is missing or does not parse as a JSON object, then `forge_spoke.py` shall return `status` `STATE_INVALID` with a `detail` saying which.
-- [ ] **SPOKE-PROTO-CLI-004**: If `invocation`, `commit`, `run-tests`, `finish`, `draft-files`, or `compare-sent` is given a `--dispatch` that differs from `lifecycle.dispatched.dispatch_id`, or `lifecycle.dispatched` is `null`, then `forge_spoke.py` shall return `status` `NOT_DISPATCHED`, change nothing, and start nothing.
+- [x] **SPOKE-PROTO-CLI-004**: If `invocation`, `commit`, `run-tests`, `finish`, `draft-files`, or `compare-sent` is given a `--dispatch` that differs from `lifecycle.dispatched.dispatch_id`, or `lifecycle.dispatched` is `null`, then `forge_spoke.py` shall return `status` `NOT_DISPATCHED`, change nothing, and start nothing.
 - [x] **SPOKE-PROTO-CLI-005**: `forge_spoke.py` shall run every git command in `identity.worktree_path`.
 - [x] **SPOKE-PROTO-CLI-006**: `forge_spoke.py` shall use only the Python standard library and external `git` commands, besides the test command `run-tests` starts with `sh`.
-- [ ] **SPOKE-PROTO-CLI-007**: If `compare-sent`'s `--live` file cannot be read, or a file that `invocation`, `run-tests`, `draft-files`, or `compare-sent` itself writes cannot be written, then `forge_spoke.py` shall exit `2` with a message on stderr.
+- [x] **SPOKE-PROTO-CLI-007**: If `compare-sent`'s `--live` file cannot be read, or a file that `invocation`, `run-tests`, `draft-files`, or `compare-sent` itself writes cannot be written, then `forge_spoke.py` shall exit `2` with a message on stderr.
 
 ## `invocation`
 

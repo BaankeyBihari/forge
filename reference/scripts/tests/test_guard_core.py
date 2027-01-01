@@ -38,7 +38,7 @@ def ctx(workstream, tmp_path, guard):
     counter = {"n": 0}
 
     def call(agent, tool_name="Read", target=None, command=None, session=HOLDER_SESSION,
-             cwd=None, agent_id=None, tool_input=None, unique=True):
+             cwd=None, agent_id=None, tool_input=None, unique=True, background=None):
         if tool_input is None:
             tool_input = {}
             if target is not None:
@@ -61,6 +61,8 @@ def ctx(workstream, tmp_path, guard):
             payload["target"] = str(target)
         if command is not None:
             payload["command"] = command
+        if background is not None:
+            payload["background"] = background
         return call.guard.decide(payload)
 
     call.guard = guard
@@ -1173,6 +1175,46 @@ def test_scripts_index_is_a_symlink_to_the_reference_index():
     assert link.is_symlink()
     assert os.readlink(link) == "../trackers.json"
     assert link.resolve() == (REPO_REFERENCE / "trackers.json").resolve()
+
+
+# ------------------------------------------------------------ background calls
+
+
+def background(ctx, agent, command, **kw):
+    return ctx(agent, tool_name="Bash", command=command, background=True, **kw)
+
+
+# @spec GUARD-BG-001
+@pytest.mark.parametrize("agent", AGENTS)
+@pytest.mark.parametrize("command", ["ls", "uvx pytest -q", "git status"])
+def test_background_shell_calls_are_blocked_for_every_agent(ctx, agent, command):
+    d = background(ctx, agent, command)
+    assert blocked(d, "BACKGROUND_CALL")
+    assert "foreground" in d["reason"]
+    assert "forge_spoke.py run-tests" in d["reason"]
+
+
+# @spec GUARD-BG-001
+def test_foreground_shell_calls_pass_the_background_check(ctx):
+    assert ctx("forge-dev", tool_name="Bash", command="ls", background=False)["allow"] is True
+    assert bash(ctx, "forge-dev", "ls")["allow"] is True
+
+
+# @spec GUARD-ORDER-001
+def test_background_check_comes_before_the_command_check(ctx):
+    assert blocked(background(ctx, "forge-dev", "git push"), "BACKGROUND_CALL")
+    assert blocked(background(ctx, "forge-dev", "echo 'unclosed"), "BACKGROUND_CALL")
+
+
+# @spec GUARD-ORDER-001
+def test_earlier_checks_come_before_the_background_check(ctx):
+    assert blocked(background(ctx, "forge-dev", "ls", session="stranger"), "NO_ACTIVE_WORKSTREAM")
+    same = dict(tool_input={"command": "ls", "run_in_background": True}, agent_id="a1")
+    for _ in range(3):
+        assert blocked(background(ctx, "forge-dev", "ls", **same), "BACKGROUND_CALL")
+    assert blocked(background(ctx, "forge-dev", "ls", **same), "DUPLICATE_CALL")
+    (ctx.ws["worktree"] / ".STOP_FORGE").write_text("")
+    assert blocked(background(ctx, "forge-dev", "ls"), "KILL_SWITCH")
 
 
 # ------------------------------------------------------------------------ order

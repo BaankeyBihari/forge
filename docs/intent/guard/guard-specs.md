@@ -111,7 +111,7 @@ Design: `guard-design.md`. Implementation: `reference/scripts/guard_core.py` (de
 
 ## Order
 
-- [ ] **GUARD-ORDER-001**: `guard_core.py` shall run the active-workstream lookup, then the guard record, then the kill switch, then the `NO_ACTIVE_WORKSTREAM` block, then the duplicate-call check, then the write-target check or, for a `Bash` call, the background check (GUARD-BG-001) followed by the command check, and report the first block.
+- [x] **GUARD-ORDER-001**: `guard_core.py` shall run the active-workstream lookup, then the guard record, then the kill switch, then the `NO_ACTIVE_WORKSTREAM` block, then the duplicate-call check, then the write-target check or, for a `Bash` call, the background check (GUARD-BG-001) followed by the command check, and report the first block.
 
 ## Claude Code adapter
 
