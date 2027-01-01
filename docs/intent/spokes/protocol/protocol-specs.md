@@ -2,17 +2,17 @@
 
 Design: `protocol-design.md`. Implementation: `reference/scripts/forge_spoke.py`, `reference/skills/forge-spoke/SKILL.md`, and `claude/agents/forge-*.md`.
 
-Specs under *Skill instructions* describe what the `forge-spoke` skill tells every spoke to do. Deferred (`[D]`) until the sandbox scenario run checks them: no automated test can verify what a skill tells an agent to do. Every other spec is tested with pytest.
+Specs under *Skill instructions* describe what the `forge-spoke` skill tells every spoke to do. Deferred (`[D]`) until the sandbox scenario run checks them: no automated test can verify what a skill tells an agent to do. SPOKE-PROTO-SKILL-018 through SPOKE-PROTO-SKILL-024 need that run in an interactive session, with a test run longer than 3 minutes that passes, one that fails, and one stopped at the limit. Every other spec is tested with pytest.
 
 ## Invocation
 
-- [x] **SPOKE-PROTO-CLI-001**: `forge_spoke.py` shall provide the subcommands `invocation`, `commit`, `finish`, `scope`, `draft-files`, and `compare-sent`, print exactly one JSON object with a `status` to stdout, and exit `0` for every status.
+- [ ] **SPOKE-PROTO-CLI-001**: `forge_spoke.py` shall provide the subcommands `invocation`, `commit`, `run-tests`, `finish`, `scope`, `draft-files`, and `compare-sent`, print exactly one JSON object with a `status` to stdout, and exit `0` for every status.
 - [x] **SPOKE-PROTO-CLI-002**: If `forge_spoke.py` is called with an unknown subcommand or missing or invalid arguments, then it shall exit `2` with a message on stderr.
 - [x] **SPOKE-PROTO-CLI-003**: If the `--state` file is missing or does not parse as a JSON object, then `forge_spoke.py` shall return `status` `STATE_INVALID` with a `detail` saying which.
-- [x] **SPOKE-PROTO-CLI-004**: If `invocation`, `commit`, `finish`, `draft-files`, or `compare-sent` is given a `--dispatch` that differs from `lifecycle.dispatched.dispatch_id`, or `lifecycle.dispatched` is `null`, then `forge_spoke.py` shall return `status` `NOT_DISPATCHED` and change nothing.
+- [ ] **SPOKE-PROTO-CLI-004**: If `invocation`, `commit`, `run-tests`, `finish`, `draft-files`, or `compare-sent` is given a `--dispatch` that differs from `lifecycle.dispatched.dispatch_id`, or `lifecycle.dispatched` is `null`, then `forge_spoke.py` shall return `status` `NOT_DISPATCHED`, change nothing, and start nothing.
 - [x] **SPOKE-PROTO-CLI-005**: `forge_spoke.py` shall run every git command in `identity.worktree_path`.
-- [x] **SPOKE-PROTO-CLI-006**: `forge_spoke.py` shall use only the Python standard library and external `git` commands.
-- [x] **SPOKE-PROTO-CLI-007**: If `compare-sent`'s `--live` file cannot be read, or a file that `invocation`, `draft-files`, or `compare-sent` writes cannot be written, then `forge_spoke.py` shall exit `2` with a message on stderr.
+- [x] **SPOKE-PROTO-CLI-006**: `forge_spoke.py` shall use only the Python standard library and external `git` commands, besides the test command `run-tests` starts with `sh`.
+- [ ] **SPOKE-PROTO-CLI-007**: If `compare-sent`'s `--live` file cannot be read, or a file that `invocation`, `run-tests`, `draft-files`, or `compare-sent` itself writes cannot be written, then `forge_spoke.py` shall exit `2` with a message on stderr.
 
 ## `invocation`
 
@@ -44,6 +44,30 @@ Specs under *Skill instructions* describe what the `forge-spoke` skill tells eve
 - [x] **SPOKE-PROTO-MARK-007**: When `forge_spoke.py commit` changes a spec's marker, it shall change that spec's line, found by its ID, in both the staged copy and, when it still has a line with that ID, the worktree copy of the spec file, leave every other line of both copies as it was, and include the staged copy in the commit.
 - [x] **SPOKE-PROTO-MARK-006**: `forge_spoke.py commit` shall change no spec marker for a `forge-spec-writer` dispatch, a `skeleton` or `stub` dispatch, or a workstream whose `config.repo_mode` is not `LID`.
 
+## `run-tests`
+
+A **start** is a `run-tests` call without `--run`; a **wait** is one with `--run` and `--wait`. A run is **going** while its record (SPOKE-PROTO-RUN-006) says `RUNNING` and its supervisor holds the lock (SPOKE-PROTO-RUN-007).
+
+- [ ] **SPOKE-PROTO-RUN-001**: When a start runs for the outstanding dispatch and none of SPOKE-PROTO-RUN-003, SPOKE-PROTO-RUN-004, and SPOKE-PROTO-RUN-005 applies, `forge_spoke.py run-tests` shall start the test command with `sh -c` in `identity.worktree_path`, with empty standard input, as run n of the dispatch, where n is 1 for its first run and one more than its highest run number after that.
+- [ ] **SPOKE-PROTO-RUN-002**: `forge_spoke.py run-tests` shall take as the test command of a start the `--command` value when it is given, and otherwise `config.test_command`.
+- [ ] **SPOKE-PROTO-RUN-003**: If a start is given no `--command` while `config.test_command` is missing, `null`, or blank, then `forge_spoke.py run-tests` shall return `status` `NO_COMMAND` and start nothing.
+- [ ] **SPOKE-PROTO-RUN-004**: If the guard's command check (GUARD-CMD and GUARD-TRK specs), run for the dispatched agent, blocks the test command of a start, whether it came from `--command` or from `config.test_command`, or raises an error on it, or the tracker index is invalid (GUARD-TRK-002), then `forge_spoke.py run-tests` shall return `status` `COMMAND_REFUSED` with the reason in `detail` and start nothing.
+- [ ] **SPOKE-PROTO-RUN-005**: If a start runs while a run of the same dispatch is going, including one started at the same moment, then `forge_spoke.py run-tests` shall return at once `status` `ALREADY_RUNNING` with that run's number in `run`, its command in `command`, and in `next` the command of SPOKE-PROTO-RUN-013 with `--wait 1`, and start nothing.
+- [ ] **SPOKE-PROTO-RUN-006**: `forge_spoke.py run-tests` shall keep a record of run n in `envelopes/<dispatch_id>.test-run-<n>.json` beside `state.json`, a JSON object with `run`, `command`, and `status` `RUNNING` from before the test command starts until the run's result replaces it, each time writing a temporary file in the same directory and renaming it over the record.
+- [ ] **SPOKE-PROTO-RUN-007**: While a run is going, its supervisor shall hold an exclusive `flock` on `envelopes/<dispatch_id>.test-run.lock` beside `state.json`, which the test command does not inherit.
+- [ ] **SPOKE-PROTO-RUN-008**: `forge_spoke.py run-tests` shall write everything the test command prints to standard output and standard error to `envelopes/<dispatch_id>.test-run-<n>.log` beside `state.json`.
+- [ ] **SPOKE-PROTO-RUN-009**: When the `run-tests` call that started a run returns or is killed together with its process group, the run shall go on and its result shall still be recorded.
+- [ ] **SPOKE-PROTO-RUN-010**: When the test command exits before the limit of SPOKE-PROTO-RUN-011, the supervisor shall stop every process left in the test command's process group and then record `status` `EXITED` with `exit_code`, the command's own exit status, or 128 plus the signal number when a signal ended it.
+- [ ] **SPOKE-PROTO-RUN-011**: If the test command has not exited 600 seconds after the run started, then the supervisor shall stop the test command's process group and record `status` `TIMED_OUT` with no `exit_code` and with `processes_gone`, `true` when it saw the group empty and `false` when it did not within 5 seconds of the last signal.
+- [ ] **SPOKE-PROTO-RUN-012**: When the supervisor stops a process group, it shall send the group `SIGTERM`, and send `SIGKILL` to a group that still has a process 5 seconds later.
+- [ ] **SPOKE-PROTO-RUN-013**: When a start that started a run, or a wait, has waited 100 seconds and the run is still going, `forge_spoke.py run-tests` shall return `status` `RUNNING` with `run`, `command`, `log`, and `next`, the complete shell-quoted command that waits for the same run, with `--wait` 1 after a start and one more than this call's `--wait` after a wait.
+- [ ] **SPOKE-PROTO-RUN-014**: When the run that a start started, or that a wait names, has a recorded result or gets one within the 100 seconds, `forge_spoke.py run-tests` shall return at once the recorded `status` (`EXITED` or `TIMED_OUT`) and its `exit_code` or `processes_gone`, with `run`, `command`, `log` (the absolute path of the file of SPOKE-PROTO-RUN-008), and `tail`, however often the result is asked for.
+- [ ] **SPOKE-PROTO-RUN-015**: If a run's record says `RUNNING` while no supervisor holds the lock of SPOKE-PROTO-RUN-007, then `forge_spoke.py run-tests` shall return for it `status` `LOST` with `run`, `command`, `log`, and `tail` and no `exit_code`, and send no signal to any process.
+- [ ] **SPOKE-PROTO-RUN-016**: `forge_spoke.py run-tests` shall return as `tail` the last 20 lines of the run's log, cut to their last 2000 characters when longer, reading bytes that are not UTF-8 as replacement characters.
+- [ ] **SPOKE-PROTO-RUN-017**: If a wait names a run the dispatch does not have, then `forge_spoke.py run-tests` shall return `status` `RUN_NOT_FOUND`.
+- [ ] **SPOKE-PROTO-RUN-018**: If `run-tests` is given `--run` without `--wait`, `--wait` without `--run`, `--command` together with `--run`, a blank `--command`, or a `--run` or `--wait` that is not a whole number of at least 1, then `forge_spoke.py` shall exit `2` with a message on stderr and start nothing.
+- [ ] **SPOKE-PROTO-RUN-019**: `forge_spoke.py run-tests` and its supervisor shall themselves create or change no file other than those of SPOKE-PROTO-RUN-006, SPOKE-PROTO-RUN-007, and SPOKE-PROTO-RUN-008.
+
 ## `finish`
 
 - [x] **SPOKE-PROTO-FIN-001**: If `finish` runs while `envelopes/<dispatch_id>.json` beside `state.json` does not exist, then `forge_spoke.py` shall return `status` `ENVELOPE_MISSING` with the expected absolute path in `path`.
@@ -67,6 +91,7 @@ Specs under *Skill instructions* describe what the `forge-spoke` skill tells eve
 - [x] **SPOKE-PROTO-FIN-017**: If the envelope's `status` is `REPORT_DRAFTED` and `report` is not an object whose `kind` is `pr_create` with string `title`, `body`, `base`, `head`; `pr_update` with integer `number` and string `title`, `body`; `pr_review` with integer `number`, string `commit_id`, `event` one of `APPROVE`, `REQUEST_CHANGES`, `COMMENT`, string `body`, and `comments` a list of `{path, line, side, body}`; `issue_create` with string `title`, `body`; or `issue_comment` with string `issue`, `body`, then `forge_spoke.py finish` shall report a problem.
 - [x] **SPOKE-PROTO-FIN-018**: If the envelope's `status` is `REPORT_SENT` and `report.url` is not a non-empty string, then `forge_spoke.py finish` shall report a problem.
 - [x] **SPOKE-PROTO-FIN-023**: If the envelope's `status` is `REPORT_SENT` and there is no drafted report (SPOKE-PROTO-FILES-001), or the drafted report has no comparison record (SPOKE-PROTO-SENT-014) whose `dispatch_id` is the outstanding dispatch's, whose `match` is `true`, and whose `url` equals `report.url`, then `forge_spoke.py finish` shall report a problem.
+- [ ] **SPOKE-PROTO-FIN-024**: If `finish` runs while the envelope file exists and a test run of the outstanding dispatch is going (SPOKE-PROTO-RUN-006 and SPOKE-PROTO-RUN-007), then `forge_spoke.py finish` shall report a problem naming the run, whatever the envelope's `status`, `ERROR` included.
 - [x] **SPOKE-PROTO-FIN-019**: When `finish` finds no problem, `forge_spoke.py` shall write the completed envelope back to the same file and return `status` `FINISHED`.
 - [x] **SPOKE-PROTO-FIN-020**: When `finish` finds one or more problems, `forge_spoke.py` shall return `status` `INVALID` with every problem in `problems` and leave the envelope file unchanged.
 
@@ -143,3 +168,10 @@ Specs under *Skill instructions* describe what the `forge-spoke` skill tells eve
 - [D] **SPOKE-PROTO-SKILL-015**: The `forge-spoke` skill shall tell every spoke that where a skill speaks of `notes` or of the text of a request in `user_notes`, it means the content of the file `invocation` names for it.
 - [D] **SPOKE-PROTO-SKILL-016**: The `forge-spoke` skill shall tell every spoke, when a note, a request, a finding, a draft, a file in `context_refs`, or the current body of a pull request whose update it drafts reaches it shortened (words dropped, or a marker in place of text), to get the full text before it drafts, changes, commits, or sends anything, and to return `ERROR` naming the text when it cannot.
 - [D] **SPOKE-PROTO-SKILL-017**: The `forge-spoke` skill shall tell every spoke never to say in its envelope's `summary` that a text was read or retrieved when it was not.
+- [D] **SPOKE-PROTO-SKILL-018**: The `forge-spoke` skill shall tell every spoke to run tests only with `forge_spoke.py run-tests`, and while it returns `RUNNING` or `ALREADY_RUNNING` to run the command in `next`, until the result is final.
+- [D] **SPOKE-PROTO-SKILL-019**: The `forge-spoke` skill shall tell every spoke to give `run-tests` the test command alone, with no pipe, no command after it, and no `&`.
+- [D] **SPOKE-PROTO-SKILL-020**: The `forge-spoke` skill shall tell every spoke to make each `run-tests` call in the foreground with the longest timeout the shell call allows, naming 600000 ms in Claude Code as the example, and never to run tests in the background, sleep, or poll in any other way.
+- [D] **SPOKE-PROTO-SKILL-021**: The `forge-spoke` skill shall tell every spoke to say that tests pass or fail only when it saw the test command's `exit_code` in this dispatch.
+- [D] **SPOKE-PROTO-SKILL-022**: The `forge-spoke` skill shall tell a spoke whose run of what its mode defines as the whole test suite returns `TIMED_OUT` to return `ERROR` asking the user for a narrower `config.test_command`, and never to split a suite into parts.
+- [D] **SPOKE-PROTO-SKILL-023**: The `forge-spoke` skill shall tell a spoke whose run of tests in scope returns `TIMED_OUT` with `processes_gone` `true` that it may run a narrower command, and that it then names in its envelope's `summary` the tests it did not run.
+- [D] **SPOKE-PROTO-SKILL-024**: The `forge-spoke` skill shall tell a spoke whose run returns `LOST`, or `TIMED_OUT` with `processes_gone` `false`, to return `ERROR` naming the run's log.
