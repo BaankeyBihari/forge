@@ -20,7 +20,7 @@ Two tenets shape every spoke:
 
 | Leaf | Prefix | Owns |
 |---|---|---|
-| `protocol/` | `SPOKE-PROTO` | `forge_spoke.py` and the shared `forge-spoke` skill: reading the invocation, committing with trailers, finishing the envelope, scope facts, writing a draft to files, comparing what was sent with it |
+| `protocol/` | `SPOKE-PROTO` | `forge_spoke.py` and the shared `forge-spoke` skill: reading the invocation, committing with trailers, running tests, finishing the envelope, scope facts, writing a draft to files, comparing what was sent with it |
 | `planner/` | `SPOKE-PLAN` | `forge-planner`: shaping and the spec call; a proposal in idea and triage workstreams |
 | `spec-writer/` | `SPOKE-SPEC` | `forge-spec-writer`: LID stages 1–4 or a `PLAN.md`, and spec repairs |
 | `qa/` | `SPOKE-QA` | `forge-qa`: test skeletons, full tests, test repairs |
@@ -74,6 +74,27 @@ A request gives no right to cross a boundary: one that needs human-authored line
 
 A spoke that runs tests uses `config.test_command` when it is set. Otherwise it determines the command from the repository (its build files, CI configuration, and README) and records it in its memory partition as a tooling quirk, so later dispatches reuse it. When it cannot determine a command that runs, it returns `ERROR`. A spoke removes files its test runs leave untracked in the worktree (caches, reports) unless the repository ignores them, because an untracked file makes the tree dirty.
 
+### Running tests
+
+A spoke runs tests only with `forge_spoke.py run-tests` (protocol design), whichever role it has and however small the run. The script starts the command, records its exit status, waits, and stops a run that reaches 10 minutes; the skill describes none of these as steps to do by hand.
+
+- The command is given plain: no pipe, no `;` or `||` after it, no `&`. Each of these replaces the tests' exit status.
+- While the result is `RUNNING`, the spoke runs the printed `next` command, until the result is final.
+- Each call is made in the foreground with the longest timeout the shell call allows (for example, 600000 ms in Claude Code). Nothing is run in the background, and the spoke does not sleep or poll in any other way.
+- A spoke says nothing about whether tests pass unless it saw the command's exit status in this dispatch. Only `EXITED` carries one.
+
+A run stopped at the limit (`TIMED_OUT`) has no verdict:
+
+| The run | The spoke |
+|---|---|
+| The one its mode defines as the whole suite | Returns `ERROR` asking the user for a narrower `config.test_command` |
+| Tests in scope | May run a narrower command, and names in its `summary` the tests it did not run |
+| Either, with `processes_gone` `false` | Returns `ERROR` naming the log: the old run may still change the worktree |
+
+A suite is never split into parts to fit the limit: the parts' results are not the suite's. `LOST` also returns `ERROR` naming the log, because the tests may still be going with nothing left to stop them.
+
+No Forge command changes `config.test_command` during a workstream, so after the `ERROR` the user edits it in `state.json` by hand.
+
 ### Statuses
 
 Each leaf lists the statuses its role returns. Every spoke may also return `ERROR` with `escalation.details` when it cannot do its job at all; the router stops on it.
@@ -107,6 +128,8 @@ The profile's body is short: "You are `forge-<role>`. Follow the `forge-spoke` s
 | Read-only spokes get the Write tool | Yes, confined by the guard | No Write tool for verifier, reviewer, scout, publisher, reporter | They must write their envelope file and memory entry; the guard already limits writes to exactly those places. |
 | Models | `opus` for shaping, spec writing, review, and council personas; `sonnet` for building, verifying, and the council orchestrator; `haiku` for scout, publisher, reporter | One model for all; per-workstream model config | Matches the reasoning each role needs to its cost; aliases track current models (HLD). A config knob is added when a user needs one. |
 | Test command | `config.test_command`, else discovered and remembered | Always discovered; always configured | Most repositories reveal their test command; a fixed value overrides discovery when it guesses wrong. |
+| A suite that takes more than 10 minutes | `ERROR`, asking for a narrower `config.test_command` | Split the suite into parts; run without a limit | Parts can pass where the whole fails, and a run without a limit never returns when a test hangs. The cost is that a narrower command proves less at `VERIFY_FINAL`, which the user decides. |
+| Claude Code's 600000 ms in the shared skill | Named as an example | Neutral wording only, with the value in the Claude agent profiles | An agent acts on a number more surely than on "the longest allowed", and three profiles can drift apart. It is an accepted exception to the HLD's rule that `reference/` holds no Claude-specific content. |
 | Which spoke acts on a request | Each spoke judges it from the text, its role, and its mode, and reports what it did | The router or the Hub addresses each request to a role; a required envelope field per request | Free text rarely names a role, and an address chosen wrongly hides the request from the agent it is for. A field shows only that a line was written, not that the request was met, which the verifier checks from the repository. |
 
 ## Open Questions & Future Decisions

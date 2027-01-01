@@ -16,6 +16,7 @@ Every spoke reads the same invocation, commits under the same trailer rules, and
 ```text
 forge_spoke.py invocation --state PATH --dispatch ID
 forge_spoke.py commit     --state PATH --dispatch ID --message-file FILE [--stage STAGE]
+forge_spoke.py run-tests  --state PATH --dispatch ID [--command CMD | --run N --wait K]
 forge_spoke.py finish     --state PATH --dispatch ID
 forge_spoke.py scope      --state PATH
 forge_spoke.py draft-files  --state PATH --dispatch ID
@@ -69,6 +70,53 @@ Because the markers follow tests and tags, a spec can show `[x]` before its test
 
 `--stage` exists for the spec writer in `auto` mode, which completes several LID stages in one dispatch and labels each stage's commit with that stage, and for a `strict` dispatch whose changes may belong to stages before the current one: a revision (`invoke.notes` is not `null`), or one that carries the user's requests (`invoke.user_notes` is not empty), since a note given while approving one stage may ask for a change to that stage's document. The boundary check uses the same path classes as the gate, so a commit `commit` accepts is one the gate's boundary check accepts.
 
+### `run-tests`
+
+The only way a spoke runs tests. It starts the test command, records that command's own exit status, and waits for it in calls short enough to end before the harness stops waiting for them: Claude Code gives a shell call 2 minutes by default, and can move a longer call to the background.
+
+**Starting.** Without `--run`, the command starts a new run of the dispatch:
+
+1. The test command is `--command`, or `config.test_command` when that is not given. With neither it returns `NO_COMMAND`.
+2. The command is checked as the guard checks a shell call of the dispatched agent (guard design, *Commands*), with the same code and the same tracker index, because the guard sees it only as an argument. What the guard would block, for a rule or because it cannot read the command, returns `COMMAND_REFUSED`.
+3. While another run of the dispatch is going, it returns `ALREADY_RUNNING` and starts nothing.
+4. Otherwise it starts a **supervisor** and goes on to wait. It first lets the supervisor of a run that has ended exit; of two starts at the same moment, one starts a run and the other returns `ALREADY_RUNNING`.
+
+The supervisor is a process of the same script in a session of its own, holding none of the call's input or output streams, so it outlives the call whether that call returns, is killed, or is moved to the background. It runs the test command with `sh -c` in `identity.worktree_path`, in a process group of its own, with empty input and with standard output and standard error going to the log.
+
+| File, in `envelopes/` beside `state.json` | Content |
+|---|---|
+| `<dispatch_id>.test-run-<n>.json` | The record of the dispatch's n-th run, counting from 1: `run`, `command`, `status`, and what the status needs. Replaced through a temporary file and a rename |
+| `<dispatch_id>.test-run-<n>.log` | Everything the run printed |
+| `<dispatch_id>.test-run.lock` | Held by `flock` by the supervisor for as long as it lives |
+
+Each run has its own record, so an earlier run's result is never read as a later one's. The record says `RUNNING` until the supervisor replaces it with the result. A run is **going** while its record says `RUNNING` and the lock is held. The kernel releases the lock when the supervisor dies, however it dies, and a process ID that was reused cannot be mistaken for it. The test command does not inherit the lock.
+
+**Ending.** When the test command exits, the supervisor stops whatever it left in its process group and then records `EXITED`. At 600 seconds from the start, it stops the run and records `TIMED_OUT`. Stopping sends `SIGTERM` to the process group, then `SIGKILL` 5 seconds later to what is left, and then checks for up to 5 seconds that the group is empty.
+
+**Waiting.** A call waits until the run has a result, for at most 100 seconds. With `--run N --wait K` it waits for the run N already started; K only makes each call differ from the last, because the guard blocks a fourth identical call in a row. The `RUNNING` result prints the whole next command in `next`, with K one higher. Asking for a run that has ended returns its result again.
+
+| Status | When |
+|---|---|
+| `EXITED` | The command ended by itself; `exit_code` is its exit status, zero or not, or 128 plus the signal number when a signal ended it |
+| `TIMED_OUT` | The run was stopped at the limit; `processes_gone` says whether its process group was seen empty |
+| `LOST` | The record says `RUNNING` and nothing holds the lock: the supervisor died and no exit status is known |
+| `RUNNING` | The run is still going; `next` is the command that goes on waiting |
+| `ALREADY_RUNNING` | A start while a run of the dispatch is going; `run` and `command` are the going run's, and `next` waits for it |
+| `NO_COMMAND` | No `--command` and no `config.test_command` |
+| `COMMAND_REFUSED` | The guard would block the command; `detail` carries its reason |
+| `RUN_NOT_FOUND` | The dispatch has no run N |
+
+`EXITED`, `TIMED_OUT`, and `LOST` carry `run`, `command`, `log` (the log's absolute path), and `tail`, the log's last 20 lines cut to at most 2000 characters. The tail is short because long output can reach the agent shortened; the rest is read from the log. Only `EXITED` with `exit_code` `0` is a pass.
+
+The 600, 100, and 5 seconds are constants of the script, and the supervisor receives its own as arguments, so tests can use short ones. They are not configuration.
+
+**Known limits.**
+
+- A process the tests move to another process group or session is neither stopped nor counted in `processes_gone`.
+- After `LOST`, the test command may still be going. The script does not stop it: the process group's number may belong to something else by then.
+- A run of a dispatch that was replaced goes on until it ends or reaches the limit, and the new dispatch can start its own run beside it.
+- The exit status is that of the command as given: `| tail` or `; true` at its end replaces the tests' own.
+
 ### `finish`
 
 Completes and checks the result envelope the spoke wrote to `envelopes/<dispatch_id>.json` beside `state.json`. The spoke writes only `status`, `summary`, and the fields its status needs (`scope`, `spec_needed`, `spec_reason`, `escalation`, `ruling`, `publish_target`, `review`, `report`); `finish` sets:
@@ -82,6 +130,7 @@ Completes and checks the result envelope the spoke wrote to `envelopes/<dispatch
 It then checks the envelope, collecting every problem:
 
 - The file parses as a JSON object with a string `status` and a string `summary`.
+- No test run of the dispatch is going (*`run-tests`*), whatever the `status`, `ERROR` included: no spoke reports while its own tests can still change the worktree or the result.
 - `status` is allowed for the agent in the current phase and mode, by the router's tables (`ERROR` is always allowed).
 - Unless `status` is `ERROR`: for a committing agent, the worktree has no uncommitted changes, counting untracked files that are not ignored, because the router would pause on them; for any other agent, no commit since `base_sha` carries its own `Forge-Agent`.
 - The status's required fields are present and well formed:
@@ -108,7 +157,7 @@ It then checks the envelope, collecting every problem:
 | `INVALID` | `problems` lists each problem; the file is left as the spoke wrote it |
 | `ENVELOPE_MISSING` | There is no envelope file |
 
-A spoke runs `finish` until it returns `FINISHED`, fixing each problem and running it again: editing the envelope, committing work it meant to commit, or removing files its own test runs left behind. Problems it cannot fix that way (a commit by an agent that does not commit, changes it did not make) are reported in an `ERROR` envelope instead.
+A spoke runs `finish` until it returns `FINISHED`, fixing each problem and running it again: editing the envelope, committing work it meant to commit, waiting for its test run, or removing files its own test runs left behind. Problems it cannot fix that way (a commit by an agent that does not commit, changes it did not make) are reported in an `ERROR` envelope instead.
 
 ### `scope`
 
@@ -177,6 +226,7 @@ Preloaded into every spoke, it carries the procedure of the spokes design's *A D
 - Get the full text of anything that arrives shortened, or return `ERROR` (spokes design, *Text that arrives shortened*).
 - Carry out the user's requests in `user_notes` that fall to the role, and account for each in the summary (spokes design, *The user's requests*).
 - Commit only through `commit`, staging with `git add` first. Never pass trailers by hand.
+- Run tests only as the spokes design's *Running tests* says.
 - Write the envelope's judgment fields with the file-write tool, then run `finish` until `FINISHED`.
 - Reply to the Hub with one paragraph; put nothing the router needs in the reply.
 
@@ -190,6 +240,12 @@ Preloaded into every spoke, it carries the procedure of the spokes design's *A D
 | Who may use `commit` | Only the dispatched builder, checked from state | Rely on the guard | The guard sees `python3 forge_spoke.py`, not `git commit`, so the script enforces the builder rule itself. |
 | Early checks | `finish` reuses the router's status tables and adds field-shape checks | No early check; a separate copy of the rules | A spoke that learns of a problem before returning fixes it in the same dispatch; importing the router's tables keeps one source of truth. |
 | Stale dispatches | Every dispatch-scoped command refuses a dispatch ID that is not outstanding | Let the router reject the envelope later | A replaced spoke would otherwise commit work the new dispatch duplicates. |
+| How spokes wait for tests | A detached supervisor runs the command and records its status; the spoke waits in calls of up to 100 seconds | One foreground call for the whole run; the skill describes recording, waiting, and stopping as steps; turn off the harness's moves to the background with a setting | Claude Code can move a foreground call to the background after about 3 minutes, whatever its timeout (seen in 2.1.358). Agents have failed to follow simpler skill text than those steps, and a script can be tested. The setting would change every session of the user, not only Forge's. |
+| Length of one waiting call | 100 seconds | Just under 180 seconds; the longest timeout | It also fits the default 2-minute timeout, so a spoke that forgets to set one still gets its result. |
+| Detecting a dead supervisor | A lock the supervisor holds while it lives | Its process ID in the record; a heartbeat | A process ID can be reused, and a heartbeat needs a margin to guess. |
+| A second start during a run | `ALREADY_RUNNING`, naming the going run | Join the going run silently; stop it and start the new one | The second command may differ from the first, and its caller would take the wrong result for its own. |
+| A run whose supervisor died | Report `LOST` and stop nothing | Signal the recorded process group | The number may have been reused, and the signal would stop a process that is not Forge's. |
+| Checking the test command | The guard's own command check, before starting | No check; a list of allowed runners | Otherwise `run-tests --command "git push"` is a ready way around the guard. The check is reused, so the two cannot disagree. |
 | Scope facts | `scope` reports files and commits per pattern; the verifier judges | The script decides completeness | Whether a human commit finished a pattern or only started it is judgment; which commits touched it is a fact. |
 | Stage labels in `strict` | `--stage` allowed when the spec-writer dispatch carries `notes` or `user_notes` | Every commit takes the phase's stage | A revision or a request can change work from an earlier stage; labelling it with the current stage mislabels that commit's stage. |
 | Notes in the invocation | Files beside the envelope, named after the dispatch; the output carries paths and only the parts of state the role skills use | Notes printed in the output; the whole of `state.json` printed beside the paths | Printed text can be shortened without the agent noticing. State repeats the notes in several fields, so printing it whole would bring the text back and make the output long enough to be shortened itself. |
@@ -203,4 +259,4 @@ Preloaded into every spoke, it carries the procedure of the spokes design's *A D
 - Spokes design (`docs/intent/spokes/`) — the dispatch sequence this skill carries.
 - Router design (`docs/intent/router/`) — invocation and result envelopes, allowed statuses, modes and stages.
 - Gates design (`docs/intent/gates/`) — trailers, path classes, write boundaries.
-- Guard design (`docs/intent/guard/`) — envelope file write rule; shell commands outside the guard's reach.
+- Guard design (`docs/intent/guard/`) — envelope file write rule; the command check `run-tests` reuses; shell commands outside the guard's reach.
