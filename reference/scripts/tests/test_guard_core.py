@@ -734,8 +734,7 @@ def test_hash_or_heredoc_inside_backquotes_and_double_quotes_raises(ctx):
     ])
 
 
-# @spec GUARD-CMD-028
-@pytest.mark.parametrize("operator, body", [
+DELIMITER_LINE_CASES = [
     # quotes and escaping backslashes are removed from the delimiter
     ("<<EOF", "don't\nEOF"),
     ("<<'EOF'", "don't\nEOF"),
@@ -758,7 +757,11 @@ def test_hash_or_heredoc_inside_backquotes_and_double_quotes_raises(ctx):
     ("<<\\EOF", "don't\nx\\\nEOF"),
     ('<<E"O"F', "don't\nx\\\nEOF"),
     ("<<'EOF'", "EO\\\nF\ndon't\nEOF"),
-])
+]
+
+
+# @spec GUARD-CMD-028
+@pytest.mark.parametrize("operator, body", DELIMITER_LINE_CASES)
 def test_heredoc_body_ends_at_its_delimiter_line(ctx, operator, body):
     assert_blocked(ctx, [f'x="$(cat {operator}\n{body}\n)"; git push'])
 
@@ -1648,24 +1651,7 @@ def test_text_that_starts_no_followed_heredoc_raises_nothing(ctx):
 
 
 # @spec GUARD-CMD-028, GUARD-CMD-042
-@pytest.mark.parametrize("operator, body", [
-    ("<<EOF", "don't\nEOF"),
-    ("<<'EOF'", "don't\nEOF"),
-    ('<<"EOF"', "don't\nEOF"),
-    ("<<\\EOF", "don't\nEOF"),
-    ('<<E"O"F', "don't\nEOF"),
-    ("<<'a b'", "don't\na b"),
-    ("<<EOF", "EOFx\n EOF\nx EOF\ndon't\nEOF"),
-    ("<<-EOF", "don't\n\t\tEOF"),
-    ("<<-'EOF'", "don't\n\tEOF"),
-    ("<<EOF", "\tEOF\ndon't\nEOF"),
-    ("<<EOF", "don't\nEO\\\nF"),
-    ("<<EOF", "x\\\nEOF\ndon't\nEOF"),
-    ("<<EOF", "don't\nx\\\\\nEOF"),
-    ("<<'EOF'", "don't\nx\\\nEOF"),
-    ("<<\\EOF", "don't\nx\\\nEOF"),
-    ("<<'EOF'", "EO\\\nF\ndon't\nEOF"),
-])
+@pytest.mark.parametrize("operator, body", DELIMITER_LINE_CASES)
 def test_unquoted_context_heredoc_body_ends_at_its_delimiter_line(ctx, operator, body):
     assert_value_error(ctx, [f"cat {operator}\n{body}\ngit push # it's"])
 
