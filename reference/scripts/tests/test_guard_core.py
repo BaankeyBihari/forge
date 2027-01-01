@@ -1615,6 +1615,8 @@ def test_quote_or_bracket_left_open_in_an_unquoted_context_heredoc_body_raises(c
         # several here-documents on a line: each body on its own
         "cat <<A <<B\nx\nA\ndon't\nB\ngit push # it's",
         "cat <<A <<B\ndon't\nA\nit's\nB\nls",
+        # an earlier << with no delimiter line
+        "a[1<<2]=3\ncat <<E\ndon't\nE\ngit push # it's",
     ])
 
 
@@ -1627,6 +1629,7 @@ def test_heredoc_body_that_closes_what_it_opens_is_allowed(ctx):
         "cat <<E\nbody (",  # no delimiter line
         "cat <<E; echo '('",  # no newline after the <<
         "cat <<A <<B\n(x)\nA\n'y'\nB\nls",
+        "a[1<<2]=3\nls",
     ])
 
 
