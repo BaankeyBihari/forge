@@ -40,10 +40,10 @@ Design: `installer-design.md`. Implementation: `claude/installer.sh` (entry poin
 - [x] **INST-SRC-007**: The installer shall take as the checkout the directory containing `claude/install.py`.
 - [x] **INST-SRC-009**: When the checkout's `HEAD` commit carries a release tag (INST-SRC-011), the installer shall record that tag's name as `version`.
 - [x] **INST-SRC-010**: If no release tag (INST-SRC-011) is reachable from the checkout's `HEAD`, the checkout is not the root of its own git repository, or a git command the installer runs to find the version fails, then the installer shall record `version` as `unknown`, print a warning giving the reason, and still install.
-- [ ] **INST-SRC-011**: The installer shall count as a release tag only a git tag, lightweight or annotated, whose whole name matches `^[0-9]{4}\.([1-9]|1[0-2])\.[1-9][0-9]*$`.
-- [ ] **INST-SRC-012**: When the checkout's `HEAD` commit carries no release tag (INST-SRC-011) and at least one is reachable from it, the installer shall record as `version` `<tag>-<n>-g<sha>`, `<tag>` being the reachable release tag with the fewest commits reachable from `HEAD` but not from the tag, `<n>` that number of commits, and `<sha>` git's abbreviated `HEAD` commit.
-- [ ] **INST-SRC-013**: When several release tags (INST-SRC-011) are on the `HEAD` commit, or tie for the fewest commits in INST-SRC-012, the installer shall use the one that is highest when year, month, and count are compared in that order as numbers.
-- [ ] **INST-SRC-014**: While the checkout has uncommitted changes, the installer shall record the same `version` as it would without them.
+- [x] **INST-SRC-011**: The installer shall count as a release tag only a git tag, lightweight or annotated, whose whole name matches `^[0-9]{4}\.([1-9]|1[0-2])\.[1-9][0-9]*$`.
+- [x] **INST-SRC-012**: When the checkout's `HEAD` commit carries no release tag (INST-SRC-011) and at least one is reachable from it, the installer shall record as `version` `<tag>-<n>-g<sha>`, `<tag>` being the reachable release tag with the fewest commits reachable from `HEAD` but not from the tag, `<n>` that number of commits, and `<sha>` git's abbreviated `HEAD` commit.
+- [x] **INST-SRC-013**: When several release tags (INST-SRC-011) are on the `HEAD` commit, or tie for the fewest commits in INST-SRC-012, the installer shall use the one that is highest when year, month, and count are compared in that order as numbers.
+- [x] **INST-SRC-014**: While the checkout has uncommitted changes, the installer shall record the same `version` as it would without them.
 - [x] **INST-SRC-008**: If a link under `claude/skills/` is broken or cyclic, a directory directly under `claude/skills/` is named `tests` or starts with `.`, `claude/skills/forge/` is missing, or the Commander skill's source `scripts/` already holds a `guard_paths.py` or a `forge_install.json`, then the installer shall refuse with `SOURCE_INVALID`.
 
 ## Plain-files targets
