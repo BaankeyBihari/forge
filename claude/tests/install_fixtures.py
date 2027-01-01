@@ -84,7 +84,6 @@ def build_checkout(path, rev=None):
     for skill in sorted((path / "reference/skills").iterdir()):
         (path / "claude/skills" / skill.name).symlink_to(f"../../reference/skills/{skill.name}")
     write_rev(path, rev)
-    (path / "VERSION").write_text(VERSION + "\n")
     init_repo(path, files={})
     return path
 
