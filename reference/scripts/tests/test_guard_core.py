@@ -9,6 +9,8 @@ import fcntl
 import json
 import os
 import re
+import subprocess
+import sys
 import textwrap
 import threading
 import time
@@ -973,6 +975,18 @@ def test_invalid_index_blocks_bash(ctx, tmp_path, name):
     d = bash(ctx, "forge-reporter", "ls")
     assert blocked(d, "TRACKER_INDEX_INVALID")
     assert "trackers.json" in d["reason"]
+
+
+# @spec GUARD-TRK-002
+@pytest.mark.parametrize("name", ["skill-missing", "access-invalid", "command-blank"])
+def test_invalid_index_is_rejected_when_python_strips_asserts(ctx, tmp_path, name):
+    d = use_index(ctx, tmp_path, BAD_INDEXES[name]).parent
+    child = ("import guard_core\n"
+             "try:\n    guard_core._load_index()\n"
+             "except ValueError:\n    print('rejected')\n"
+             "else:\n    print('accepted')\n")
+    run = subprocess.run([sys.executable, "-O", "-c", child], cwd=d, capture_output=True, text=True, check=True)
+    assert run.stdout.strip() == "rejected"
 
 
 # @spec GUARD-TRK-002
