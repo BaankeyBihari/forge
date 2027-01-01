@@ -5,6 +5,7 @@ Design: docs/intent/spokes/protocol/protocol-design.md. Specs: docs/intent/spoke
 
     forge_spoke.py invocation --state PATH --dispatch ID
     forge_spoke.py commit     --state PATH --dispatch ID --message-file FILE [--stage STAGE]
+    forge_spoke.py run-tests  --state PATH --dispatch ID [--command CMD | --run N --wait K]
     forge_spoke.py finish     --state PATH --dispatch ID
     forge_spoke.py scope      --state PATH
     forge_spoke.py draft-files  --state PATH --dispatch ID
@@ -16,16 +17,23 @@ output file that cannot be written exits 2 with the message on stderr.
 
 # @spec SPOKE-PROTO-CLI-006
 import argparse
+import fcntl
 import json
 import os
+import re
+import shlex
+import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import guard_core  # noqa: E402
 import lid_check  # noqa: E402
 import next_step  # noqa: E402
+import resolve_state  # noqa: E402
 import verify_gate  # noqa: E402
 from verify_gate import BOUNDARY, classify_path, matches  # noqa: E402
 
@@ -35,6 +43,9 @@ AUTO_STAGES = ["LID-S1", "LID-S2", "LID-S3", "LID-S4"]
 ESCALATING = {"ERROR", "CONCERNS", "TEST_CHANGE_REQUESTED", "CONTRACT_MISMATCH", "AUDIT_FAILED", "TESTS_FAILED",
               "CI_FAILED", "CHANGES_REQUESTED", "HUMAN_CODE_CHANGE_REQUESTED", "PUBLISH_REFUSED", "MERGE_BLOCKED"}
 PUBLISHING = {"PUBLISHED", "MERGE_READY", "MERGE_BLOCKED", "PUBLISH_REFUSED"}
+RUN_LIMIT = 600  # seconds a test run may take
+WAIT_LIMIT = 100  # seconds one call waits; inside the harness's default shell timeout
+STOP_GRACE = 5  # seconds from SIGTERM to SIGKILL, and then to see the process group empty
 REPORT_FIELDS = {
     "pr_create": {"title": str, "body": str, "base": str, "head": str},
     "pr_update": {"number": int, "title": str, "body": str},
@@ -360,8 +371,193 @@ def envelope_problems(env, state, repo, sd):
     return problems
 
 
+# --------------------------------------------------------------------- run-tests
+
+
+def run_file(sd, dispatch, n, ext):
+    return envelope_file(sd, f"{dispatch}.test-run-{n}.{ext}")
+
+
+def lock_file(sd, dispatch):
+    return envelope_file(sd, f"{dispatch}.test-run.lock")
+
+
+def last_run(sd, dispatch):
+    """The dispatch's highest run number, or 0."""
+    name = re.compile(re.escape(dispatch) + r"\.test-run-(\d+)\.json")
+    return max((int(m.group(1)) for p in (sd / "envelopes").glob("*.json") if (m := name.fullmatch(p.name))),
+               default=0)
+
+
+def read_record(sd, dispatch, n):
+    try:
+        return json.loads(run_file(sd, dispatch, n, "json").read_text())
+    except FileNotFoundError:
+        return None
+
+
+def supervised(sd, dispatch):
+    """Whether a supervisor, or a start about to hand over to one, holds the dispatch's lock."""
+    try:
+        fd = os.open(lock_file(sd, dispatch), os.O_RDONLY)
+    except FileNotFoundError:
+        return False
+    try:
+        fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)  # shared: two probes never see each other
+    except BlockingIOError:
+        return True
+    finally:
+        os.close(fd)
+    return False
+
+
+def run_state(sd, dispatch, n):
+    """(record, status) of run n, or (None, None); status is the record's, or LOST."""
+    held = supervised(sd, dispatch)  # before the record: a supervisor records its result, then lets go
+    rec = read_record(sd, dispatch, n)
+    if rec is None:
+        return None, None
+    # the lock can stand for the last run only: a later run starts only once it is free
+    if rec["status"] == "RUNNING" and not (held and n == last_run(sd, dispatch)):
+        return rec, "LOST"
+    return rec, rec["status"]
+
+
+def going_run(sd, dispatch):
+    n = last_run(sd, dispatch)
+    return n if n and run_state(sd, dispatch, n)[1] == "RUNNING" else None
+
+
+def log_tail(path):
+    try:
+        with open(path, "rb") as f:
+            f.seek(max(0, os.fstat(f.fileno()).st_size - 8004))  # enough for 2000 characters of UTF-8
+            data = f.read()
+    except FileNotFoundError:
+        return ""
+    return "".join(data.decode("utf-8", errors="replace").splitlines(keepends=True)[-20:])[-2000:]
+
+
+def next_wait(state_path, dispatch, n, k):
+    return shlex.join([sys.executable, str(Path(__file__).resolve()), "run-tests", "--state",
+                       str(Path(state_path).resolve()), "--dispatch", dispatch, "--run", str(n), "--wait", str(k)])
+
+
+# @spec SPOKE-PROTO-RUN-013, SPOKE-PROTO-RUN-014, SPOKE-PROTO-RUN-015, SPOKE-PROTO-RUN-016
+# @spec SPOKE-PROTO-RUN-017
+def wait_run(state_path, sd, dispatch, n, k):
+    deadline = time.monotonic() + WAIT_LIMIT
+    while True:
+        rec, status = run_state(sd, dispatch, n)
+        if rec is None:
+            return {"status": "RUN_NOT_FOUND", "detail": f"dispatch {dispatch} has no test run {n}"}
+        if status != "RUNNING" or time.monotonic() >= deadline:
+            break
+        time.sleep(0.1)
+    log = run_file(sd, dispatch, n, "log")
+    result = {**rec, "status": status, "log": str(log)}
+    if status == "RUNNING":
+        result["next"] = next_wait(state_path, dispatch, n, k + 1)
+    else:
+        result["tail"] = log_tail(log)
+    return result
+
+
+def command_refusal(agent, command):
+    """Why the guard would block the command for agent, or None."""
+    try:
+        found = guard_core.command_block(agent, command)
+    except Exception as e:  # what the guard cannot read, it blocks
+        return f"the guard cannot read the command: {e!r}"
+    return found and found["reason"]
+
+
+# @spec SPOKE-PROTO-RUN-001, SPOKE-PROTO-RUN-002, SPOKE-PROTO-RUN-003, SPOKE-PROTO-RUN-004
+# @spec SPOKE-PROTO-RUN-005, SPOKE-PROTO-RUN-006, SPOKE-PROTO-RUN-007, SPOKE-PROTO-RUN-008
+# @spec SPOKE-PROTO-RUN-009, SPOKE-PROTO-RUN-019, SPOKE-PROTO-RUN-020
+def start_run(state, state_path, sd, dispatch, command):
+    if command is None:
+        command = (state.get("config") or {}).get("test_command")
+    if not (isinstance(command, str) and command.strip()):
+        return {"status": "NO_COMMAND", "detail": "give --command: config.test_command is not set"}
+    refusal = command_refusal(state["lifecycle"]["dispatched"]["agent"], command)
+    if refusal:
+        return {"status": "COMMAND_REFUSED", "detail": refusal}
+    lock_file(sd, dispatch).parent.mkdir(exist_ok=True)
+    lock = os.open(lock_file(sd, dispatch), os.O_RDWR | os.O_CREAT, 0o644)
+    try:
+        while True:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                n = last_run(sd, dispatch)
+                rec = read_record(sd, dispatch, n) if n else None
+                if rec and rec["status"] == "RUNNING" and supervised(sd, dispatch):
+                    return {"status": "ALREADY_RUNNING", "run": n, "command": rec["command"],
+                            "next": next_wait(state_path, dispatch, n, 1)}
+                time.sleep(0.02)  # a probe, an ended run's supervisor, or a start that has no record yet
+        n = last_run(sd, dispatch) + 1
+        with open(run_file(sd, dispatch, n, "log"), "wb") as log:
+            record = run_file(sd, dispatch, n, "json")
+            resolve_state.write_json_atomic(record, {"run": n, "command": command, "status": "RUNNING"})
+            # the supervisor inherits the locked descriptor, so the lock is held without a gap
+            subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "--supervise", str(record), str(lock),
+                              str(RUN_LIMIT), str(STOP_GRACE), state["identity"]["worktree_path"], command],
+                             stdin=subprocess.DEVNULL, stdout=log, stderr=log, pass_fds=[lock],
+                             start_new_session=True)
+    finally:
+        os.close(lock)
+    return wait_run(state_path, sd, dispatch, n, 0)
+
+
+def group_empty(proc):
+    proc.poll()  # a zombie leader still counts as a member
+    try:
+        os.killpg(proc.pid, 0)
+    except ProcessLookupError:
+        return True
+    except PermissionError:
+        pass
+    return False
+
+
+# @spec SPOKE-PROTO-RUN-012
+def stop_group(proc, grace):
+    """SIGTERM, then SIGKILL to what is left after grace; True when the group was seen empty."""
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        if group_empty(proc):
+            return True
+        try:
+            os.killpg(proc.pid, sig)
+        except OSError:
+            pass
+        deadline = time.monotonic() + grace
+        while time.monotonic() < deadline and not group_empty(proc):
+            time.sleep(0.02)
+    return group_empty(proc)
+
+
+# @spec SPOKE-PROTO-RUN-010, SPOKE-PROTO-RUN-011
+def supervise(record, lock, limit, grace, cwd, command):
+    """The supervisor process: run the command, stop its process group, record the result."""
+    os.set_inheritable(int(lock), False)  # the test command must not keep the lock
+    proc = subprocess.Popen(["sh", "-c", command], cwd=cwd, stdin=subprocess.DEVNULL, process_group=0)
+    try:
+        code = proc.wait(float(limit))
+    except subprocess.TimeoutExpired:
+        code = None
+    gone = stop_group(proc, float(grace))
+    rec = json.loads(Path(record).read_text())
+    if code is None:
+        rec.update(status="TIMED_OUT", processes_gone=gone)
+    else:
+        rec.update(status="EXITED", exit_code=code if code >= 0 else 128 - code)
+    resolve_state.write_json_atomic(record, rec)
+
+
 # @spec SPOKE-PROTO-FIN-001, SPOKE-PROTO-FIN-002, SPOKE-PROTO-FIN-003, SPOKE-PROTO-FIN-004
-# @spec SPOKE-PROTO-FIN-019, SPOKE-PROTO-FIN-020
+# @spec SPOKE-PROTO-FIN-019, SPOKE-PROTO-FIN-020, SPOKE-PROTO-FIN-024
 def finish(state, repo, sd):
     d = state["lifecycle"]["dispatched"]
     path = sd / "envelopes" / f"{d['dispatch_id']}.json"
@@ -372,6 +568,9 @@ def finish(state, repo, sd):
     except ValueError:
         env = None
     problems = envelope_problems(env, state, repo, sd)
+    run = going_run(sd, d["dispatch_id"])
+    if run:
+        problems.append(f"test run {run} is still going; wait for it with run-tests --run {run} --wait 1")
     if problems:
         return {"status": "INVALID", "problems": problems}
     agent, base = d["agent"], d["base_sha"]
@@ -553,9 +752,13 @@ def compare_sent(state, sd, live, url, author):
 # @spec SPOKE-PROTO-CLI-007
 # @spec SPOKE-PROTO-COMMIT-006
 def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["--supervise"]:  # started by run-tests only
+        supervise(*argv[1:])
+        return 0
     parser = argparse.ArgumentParser(prog="forge_spoke.py")
     sub = parser.add_subparsers(dest="command", required=True)
-    for name in ("invocation", "commit", "finish", "scope", "draft-files", "compare-sent"):
+    for name in ("invocation", "commit", "run-tests", "finish", "scope", "draft-files", "compare-sent"):
         p = sub.add_parser(name)
         p.add_argument("--state", required=True)
         if name != "scope":
@@ -563,12 +766,23 @@ def main(argv=None):
         if name == "commit":
             p.add_argument("--message-file", required=True)
             p.add_argument("--stage")
+        if name == "run-tests":
+            p.add_argument("--command", dest="test_command")
+            p.add_argument("--run", type=int)
+            p.add_argument("--wait", type=int)
         if name == "compare-sent":
             p.add_argument("--live", required=True)
             p.add_argument("--url")
             p.add_argument("--author")
     args = parser.parse_args(argv)  # exits 2 on usage errors
     message = None
+    if args.command == "run-tests":  # @spec SPOKE-PROTO-RUN-018
+        if (args.run is None) != (args.wait is None):
+            parser.error("--run and --wait go together")
+        if args.run is not None and (args.test_command is not None or args.run < 1 or args.wait < 1):
+            parser.error("--run and --wait are whole numbers of at least 1, given without --command")
+        if args.test_command is not None and not args.test_command.strip():
+            parser.error("--command is blank")
     if args.command == "commit":
         try:
             message = Path(args.message_file).read_text()
@@ -588,6 +802,9 @@ def main(argv=None):
         try:
             if args.command == "invocation":
                 result = invocation(state, sd)
+            elif args.command == "run-tests":
+                result = (start_run(state, args.state, sd, args.dispatch, args.test_command) if args.run is None
+                          else wait_run(args.state, sd, args.dispatch, args.run, args.wait))
             elif args.command == "draft-files":
                 result = draft_files(state, sd)
             elif args.command == "compare-sent":

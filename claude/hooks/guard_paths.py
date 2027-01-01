@@ -16,7 +16,7 @@ TARGET_FIELD = {"Write": "file_path", "Edit": "file_path", "NotebookEdit": "note
 
 
 # @spec GUARD-SCOPE-001, GUARD-SCOPE-002, GUARD-ADAPT-001, GUARD-ADAPT-002, GUARD-ADAPT-003, GUARD-ADAPT-004
-# @spec GUARD-ADAPT-005, GUARD-ADAPT-006, GUARD-SCOPE-003
+# @spec GUARD-ADAPT-005, GUARD-ADAPT-006, GUARD-ADAPT-007, GUARD-SCOPE-003
 def main():
     try:
         data = json.loads(sys.stdin.read())
@@ -47,6 +47,8 @@ def main():
             call["target"] = tool_input[TARGET_FIELD[tool]]
         elif tool == "Bash":
             call["command"] = tool_input["command"]
+            background = tool_input.get("run_in_background")
+            call["background"] = background is not None and background is not False
         decision = guard_core.decide(call)
     except Exception as e:  # a guard that fails open drops every rule
         print(f"Forge guard error, call blocked: {e!r}", file=sys.stderr)

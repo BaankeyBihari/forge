@@ -40,7 +40,7 @@ Every spoke makes at least one tool call per dispatch, since it writes its resul
 
 ## Checks
 
-Checks run in this order — active-workstream lookup, guard record, kill switch, the `NO_ACTIVE_WORKSTREAM` block, circuit breaker, then the write-target or command check — and the first block wins. The record comes before the kill switch so that a call the kill switch blocks still shows the guard ran; otherwise a result routed after the kill switch is lifted would be refused as `GUARD_INACTIVE` instead of showing the real cause.
+Checks run in this order — active-workstream lookup, guard record, kill switch, the `NO_ACTIVE_WORKSTREAM` block, circuit breaker, then the write-target check or, for a shell call, the background check and then the command check — and the first block wins. The record comes before the kill switch so that a call the kill switch blocks still shows the guard ran; otherwise a result routed after the kill switch is lifted would be refused as `GUARD_INACTIVE` instead of showing the real cause.
 
 ### 1. Kill switch
 
@@ -76,7 +76,17 @@ An idea or triage workstream changes nothing in the repository (HLD, *Investigat
 
 A commit in an idea or triage worktree is left to the router: the write tools cannot change a file there, and a commit made some other way moves `HEAD`, which the router stops on with `WORKTREE_MOVED` before it reads the result (router design). The worktree is detached, so the commit reaches no branch.
 
-### 4. Commands
+### 4. Background shell calls
+
+A shell call the harness is asked to run in the background is blocked with `BACKGROUND_CALL`, for every Forge agent and every command. A spoke that ends its turn hands control back to the Hub, so it can return before the command has finished, with no result or while the command still changes the worktree. The reason tells the agent to make the call in the foreground, and to run tests with `forge_spoke.py run-tests`, which does its own waiting (protocol design).
+
+The adapter passes the request as the neutral field `background`. The rule does not see:
+
+- a call with no timeout set, or too short a one;
+- a command the shell itself puts in the background (`&`, `nohup`);
+- a foreground call the harness moves to the background while it runs.
+
+### 5. Commands
 
 A shell command is split into parts, and each part is tokenized with shell rules (*Splitting a command into parts*, below). Before the command word, the guard skips `VAR=value` assignments, an `env` command with its options and assignments, and the shell keywords a command can follow: `if`, `then`, `elif`, `else`, `while`, `until`, `do`, `{`, and `!`. They can come in any order and number, so `then FOO=1 git push` is checked as `git push`. A quoted keyword is skipped too: the shell would look for a command of that name, so this costs at most a false block. A keyword after the command word is an argument, so `echo then git push` is an `echo`. A part whose command word is `sh`, `bash`, or `zsh` with an option cluster containing `c` (`-c`, `-lc`, `-ec`) has its command-string argument checked as a command in its own right, by the same rules, up to a nesting limit (*Nesting limits*, below).
 
@@ -206,7 +216,7 @@ The guard takes the write commands of every entry, not only the workstream's own
 
 The guard reads the index from its own directory, as the adapter finds `guard_core.py`, so an install never depends on the checkout. `reference/scripts/trackers.json` is a link to `reference/trackers.json`, so every copy of the scripts directory, the Commander skill's included, carries the index beside `guard_core.py` with no installer step of its own.
 
-### 5. Everything else
+### 6. Everything else
 
 Read tools, search tools, and other calls pass after checks 1 and 2.
 
@@ -223,6 +233,7 @@ Read tools, search tools, and other calls pass after checks 1 and 2.
 | `scratchpad_dir` | scratchpad target |
 | `tool_name` `Write`, `Edit` → `tool_input.file_path`; `NotebookEdit` → `tool_input.notebook_path` | write target |
 | `tool_name` `Bash` → `tool_input.command` | command |
+| `tool_name` `Bash` → `tool_input.run_in_background` | background: `true` unless the field is missing, `null`, or `false` |
 
 On allow it exits `0` with no output. On block it writes the reason to stderr and exits `2`, which blocks the call and shows the reason to the agent.
 
@@ -247,6 +258,7 @@ An adapter that cannot start, crashes, or runs past the hook timeout gives no an
 | Failure mode | Block on internal error, for Forge agents only; unparseable input passes | Allow on error; block unparseable input | A guard that fails open removes every rule exactly when something is wrong. Input that cannot be parsed cannot be attributed to a Forge agent, and blocking it would stop the user's own sessions over a harness bug. |
 | Finding the workstream | Match the hook's `session_id` to the lock's `holder_session` | `FORGE_WORKSTREAM` environment variable; current branch | The lock already records the owning session; environment variables cannot be set per subagent, and the branch does not identify an explicitly named workstream. |
 | Circuit-breaker rule | Four identical calls in a row by one agent | Four identical calls in total | Agents legitimately repeat calls like `git status` across a task; consecutive repeats are the loop signal. |
+| Background shell calls | Block every one by a Forge agent | Block only test commands; also block test calls without a long timeout | Whether a call asks for the background is a fact the guard can read exactly. Which command runs tests is not: spokes discover and narrow test commands. No Forge role needs a background call. |
 | Branch movement | No Forge agent may check out, switch, merge, or add worktrees | Allow the publisher to merge | Moving HEAD to another branch breaks drift tracking for the workstream; a local merge into `main` is left to the user. |
 | Wrapped and prefixed commands | Unwrap `env`, assignments, `sh`/`bash`/`zsh -c`, and git global options before matching, and compare command words by basename | Match only the first word as written; also unwrap `command`, `exec`, `nohup`, `time`, `xargs` | `git -C . push`, `env X=1 git push`, `bash -c "git push"`, and `/usr/bin/git push` are the obvious ways around a first-word match; handling them costs a few lines. The rarer wrappers, `$(which git)`, `eval`, scripts, and the user's `gh` aliases and extensions stay outside what a command parser can cover. |
 | Shell command coverage | Only git and gh commands that publish, rewrite history, or act externally | Parse redirects and file-writing commands | No parser covers every way a shell can write a file; the router's HEAD checks and the gate catch file changes afterward, while outward and destructive actions cannot be undone afterward. |
@@ -296,6 +308,7 @@ An adapter that cannot start, crashes, or runs past the hook timeout gives no an
 - `docs/high-level-design.md` — guardrails, *Scripts over prompts*, *Stop over guess*, *Trackers*, *Investigating before building*.
 - forge-github-gh design (`docs/intent/forge-github-gh/`) — the `gh` commands Forge runs and where their flags go.
 - Router design (`docs/intent/router/`) — `WORKTREE_MOVED` in idea and triage workstreams.
+- Spoke protocol design (`docs/intent/spokes/protocol/`) — `run-tests`, which waits for tests and reuses the command check.
 - Gates design (`docs/intent/gates/`) — path classes and test patterns.
 - Workstream state design (`docs/intent/workstream-state/`) — lock fields and the state directory layout.
 - Forge memory design (`docs/intent/forge-memory/`) — partition ownership.

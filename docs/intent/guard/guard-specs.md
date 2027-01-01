@@ -47,6 +47,10 @@ Design: `guard-design.md`. Implementation: `reference/scripts/guard_core.py` (de
 - [x] **GUARD-WRITE-007**: If a write target is not covered by GUARD-WRITE-002 through GUARD-WRITE-006, GUARD-WRITE-009, GUARD-WRITE-010, or GUARD-WRITE-012, then `guard_core.py` shall block it with `BOUNDARY_VIOLATION`.
 - [x] **GUARD-WRITE-008**: `guard_core.py` shall block every write by an agent whose name starts with `forge-council-`.
 
+## Background shell calls
+
+- [x] **GUARD-BG-001**: If a guarded `Bash` call has `background` `true`, then `guard_core.py` shall block it with `BACKGROUND_CALL` for every agent and every command, with a reason telling the agent to make the call in the foreground and to run tests with `forge_spoke.py run-tests`.
+
 ## Commands
 
 - [x] **GUARD-CMD-001**: For `Bash` calls, `guard_core.py` shall split the command into parts at its separators (GUARD-CMD-020), tokenize each part with shell rules, drop its redirects (GUARD-CMD-030), skip leading `VAR=value` words, leading `env` commands with their options and assignments, and the leading shell keywords `if`, `then`, `elif`, `else`, `while`, `until`, `do`, `{`, and `!`, in any order and number and whether or not a keyword is quoted, and check each part whose command word is `git`, `gh`, or the first word of a write command in the tracker index, comparing every command word (including `env`, `sh`, `bash`, and `zsh`) by its basename. A keyword after the command word is an argument, so `then FOO=1 git push` is checked as `git push` and `echo then git push` as `echo`.
@@ -107,12 +111,13 @@ Design: `guard-design.md`. Implementation: `reference/scripts/guard_core.py` (de
 
 ## Order
 
-- [x] **GUARD-ORDER-001**: `guard_core.py` shall run the active-workstream lookup, then the guard record, then the kill switch, then the `NO_ACTIVE_WORKSTREAM` block, then the duplicate-call check, then the write-target or command check, and report the first block.
+- [x] **GUARD-ORDER-001**: `guard_core.py` shall run the active-workstream lookup, then the guard record, then the kill switch, then the `NO_ACTIVE_WORKSTREAM` block, then the duplicate-call check, then the write-target check or, for a `Bash` call, the background check (GUARD-BG-001) followed by the command check, and report the first block.
 
 ## Claude Code adapter
 
 - [x] **GUARD-ADAPT-001**: `guard_paths.py` shall read the `PreToolUse` hook input JSON from stdin and pass `agent_type`, `agent_id`, `session_id`, `cwd`, `scratchpad_dir`, `tool_name`, and the write target or command to `guard_core.py`.
 - [x] **GUARD-ADAPT-002**: `guard_paths.py` shall take the write target from `tool_input.file_path` for `Write` and `Edit`, and from `tool_input.notebook_path` for `NotebookEdit`.
+- [x] **GUARD-ADAPT-007**: For a `Bash` call, `guard_paths.py` shall pass `background` to `guard_core.py` as `false` when `tool_input.run_in_background` is missing, `null`, or `false`, and as `true` for any other value.
 - [x] **GUARD-ADAPT-003**: When `guard_core.py` allows a call, `guard_paths.py` shall exit `0` with no output.
 - [x] **GUARD-ADAPT-004**: When `guard_core.py` blocks a call, `guard_paths.py` shall write the reason to stderr and exit `2`.
 - [x] **GUARD-ADAPT-005**: If the Python running `guard_paths.py` is older than 3.11 and the call's `agent_type` starts with `forge-`, then `guard_paths.py` shall block the call with `PYTHON_TOO_OLD` in the reason before importing `guard_core.py`.

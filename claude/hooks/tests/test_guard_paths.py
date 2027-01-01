@@ -101,6 +101,21 @@ def test_bash_command_mapped(workstream):
     assert proc.returncode == 2 and "COMMAND_NOT_ALLOWED" in proc.stderr
 
 
+# @spec GUARD-ADAPT-007
+@pytest.mark.parametrize("value", [True, "true", "false", "", 0, 1, [], {}], ids=repr)
+def test_any_other_run_in_background_value_is_a_background_call(workstream, value):
+    proc = hook(event(workstream, "forge-dev", "Bash", {"command": "ls", "run_in_background": value}))
+    assert proc.returncode == 2 and "BACKGROUND_CALL" in proc.stderr
+
+
+# @spec GUARD-ADAPT-007
+@pytest.mark.parametrize("extra", [{}, {"run_in_background": None}, {"run_in_background": False}],
+                         ids=["missing", "null", "false"])
+def test_missing_null_or_false_run_in_background_is_a_foreground_call(workstream, extra):
+    proc = hook(event(workstream, "forge-dev", "Bash", {"command": "ls", **extra}))
+    assert (proc.returncode, proc.stderr) == (0, "")
+
+
 # @spec GUARD-ADAPT-003
 def test_allowed_call_is_silent(workstream):
     target = workstream["worktree"] / "src/a.py"

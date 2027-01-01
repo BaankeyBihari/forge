@@ -35,10 +35,10 @@ Everything that can be decided mechanically is decided by a Python script (stand
 - **`resolve_state.py`** — derives the workstream identity (`<org>/<repo>/<workstream>`) from git, manages the workstream lock, detects drift between the recorded HEAD and the actual HEAD, marks memory anchored to rolled-back commits as stale, and lists the repo's open workstreams.
 - **`next_step.py`** — the router. Given the workstream state and a spoke's result envelope, it returns the next phase, the agent and mode to dispatch, whether to pause for the user, and the updated state. It is the only writer of routing state.
 - **`verify_gate.py`** — checks commit trailers and write boundaries over a commit range, checks that no agent commit modified human-authored lines without a recorded approval, and evaluates the publish gate.
-- **`guard_core.py`** — the per-tool-call guard logic: kill switch, duplicate-call circuit breaker, read-only roles, path boundaries.
+- **`guard_core.py`** — the per-tool-call guard logic: kill switch, duplicate-call circuit breaker, background shell calls, read-only roles, path boundaries.
 - **`forge_memory.py`** — loads an agent's episodic memory, marking notes anchored to commits the branch no longer contains.
 - **`forge_hub.py`** — the Commander's mechanical steps: classifying the `/forge` argument, composing the resume brief, and picking up result envelopes and user answers as router events.
-- **`forge_spoke.py`** — the spokes' mechanical steps: reading the invocation, committing with Forge trailers written from state, completing and checking the result envelope, reporting scope facts, writing the approved draft to the files that are sent, and comparing what was sent with that draft.
+- **`forge_spoke.py`** — the spokes' mechanical steps: reading the invocation, committing with Forge trailers written from state, running the tests and waiting for their result, completing and checking the result envelope, reporting scope facts, writing the approved draft to the files that are sent, and comparing what was sent with that draft.
 - **`lid_check.py`** — structural LID checks for the verifier: every workstream spec has a test and a code tag, and every `@spec` annotation names a real spec.
 
 The Hub prompt handles what needs judgment: talking to the user, naming workstreams, dispatching, and presenting Council output. Envelopes travel between the Hub, the router, and spokes as files, so no model retypes them.
