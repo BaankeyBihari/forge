@@ -567,17 +567,21 @@ def _load_index():
     try:
         index = json.loads(path.read_text())
         writes = []
-        assert isinstance(index, dict)
+        if not isinstance(index, dict):
+            raise ValueError
         for entry in index.values():
-            assert isinstance(entry.get("skill"), str) and isinstance(entry.get("operations"), dict)
+            if not (isinstance(entry.get("skill"), str) and isinstance(entry.get("operations"), dict)):
+                raise ValueError
             for op in entry["operations"].values():
-                assert op.get("access") in ("read", "write") and isinstance(op.get("commands"), list)
+                if not (op.get("access") in ("read", "write") and isinstance(op.get("commands"), list)):
+                    raise ValueError
                 for c in op["commands"]:
-                    assert isinstance(c, str) and c.split()
+                    if not (isinstance(c, str) and c.split()):
+                        raise ValueError
                     if op["access"] == "write":
                         writes.append(c.split())
         return writes
-    except (OSError, ValueError, AssertionError, AttributeError) as e:
+    except (OSError, ValueError, AttributeError) as e:
         raise ValueError(f"tracker index {path} is missing or invalid ({type(e).__name__})") from e
 
 
