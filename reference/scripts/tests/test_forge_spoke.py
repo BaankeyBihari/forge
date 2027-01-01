@@ -12,6 +12,7 @@ ASSUMPTIONS about shapes the specs leave open:
 import ast
 import copy
 import json
+import os
 import shutil
 import sys
 from pathlib import Path
@@ -331,16 +332,6 @@ def test_runs_with_only_git_on_path(ws, tmp_path):
 
 
 # ------------------------------------------------------------------ invocation
-
-
-# @spec SPOKE-PROTO-INV-001
-def test_invocation_returns_invoke_phase_and_state(ws):
-    state = ws.dispatch("forge-qa")
-    out = ws.report("invocation")
-    assert out["status"] == "OK"
-    assert out["invoke"] == state["lifecycle"]["invoke"]
-    assert out["phase"] == "QA_FULL"
-    assert out["state"] == read_state(ws.sp)
 
 
 # @spec SPOKE-PROTO-INV-002
@@ -1285,7 +1276,9 @@ def test_report_drafted_well_formed_finishes(ws, kind):
     ({"url": "https://github.com/o/r/pull/12"}, True),
 ], ids=["no-report", "no-url", "empty-url", "url-not-string", "url"])
 def test_report_sent_url(ws, report, valid):
-    ws.dispatch("forge-reporter", mode="send")
+    draft(ws)
+    if valid:
+        put(record_path(ws), record(url=report["url"]))
     envelope = ok(status="REPORT_SENT")
     if report is not None:
         envelope["report"] = report
@@ -1490,238 +1483,649 @@ def test_stage_is_invalid_for_a_strict_dispatch_without_notes_or_user_notes(ws, 
     assert (head(ws.repo) == before) == (status == "STAGE_INVALID")
 
 
+# ------------------------------------------------------------------ drafted reports and comparisons: helpers
+
+
+DRAFT = "d-draft"  # dispatch that drafted the report
+NOTE = "Keep the window at 60 s.\r\nNaïve retry: no — see §2.  \n\nlast line without newline"
+NEW_COMMANDS = ["draft-files", "compare-sent"]
+URL = "https://github.com/o/r/pull/12"
+
+
+def put(path, value):
+    path.write_text(value if isinstance(value, str) else json.dumps(value))
+    return path
+
+
+def set_invoke(ws, **fields):
+    ws.state["lifecycle"]["invoke"].update(fields)
+    write_state(ws.sp, ws.state)
+
+
+def envelope_file(ws, name):
+    return ws.sd / "envelopes" / name
+
+
+def record_path(ws):
+    return envelope_file(ws, f"{DRAFT}.compared.json")
+
+
+def draft(ws, kind="pr_create", mode="send", envelope=None, **fields):
+    """Dispatch the reporter with a drafted report of kind as its first context ref; returns the report."""
+    ws.dispatch("forge-reporter", mode=mode)
+    report = {**copy.deepcopy(REPORTS[kind]), **fields}
+    if envelope is None:
+        envelope = {"status": "REPORT_DRAFTED", "summary": "drafted", "dispatch_id": DRAFT, "report": report}
+    set_invoke(ws, context_refs=[str(put(envelope_file(ws, f"{DRAFT}.json"), envelope))])
+    return report
+
+
+def live_item(report, url=URL, **fields):
+    item = {"html_url": url, "body": report["body"]}
+    if "title" in report:
+        item["title"] = report["title"]
+    return {**item, **fields}
+
+
+def live(ws, *values, raw=None):
+    path = ws.sd / "live.json"
+    if raw is None:
+        raw = "\n".join(json.dumps(v) for v in values).encode()
+    path.write_bytes(raw)
+    return path
+
+
+def compare(ws, *values, url=None, author=None, raw=None, **kw):
+    args = ["--live", live(ws, *values, raw=raw)]
+    if url is not None:
+        args += ["--url", url]
+    if author is not None:
+        args += ["--author", author]
+    return ws.report("compare-sent", *args, **kw)
+
+
+def command_args(ws, command):
+    return ["--live", ws.sd / "live.json"] if command == "compare-sent" else []
+
+
+def changed(before, after):
+    """(created or rewritten, deleted) files between two snapshots; git state must be the same."""
+    assert before[1:] == after[1:]
+    return ({p for p, data in after[0].items() if before[0].get(p) != data},
+            set(before[0]) - set(after[0]))
+
+
 # ------------------------------------------------------------------ subcommands and failures of draft-files and compare-sent
 
 
 # @spec SPOKE-PROTO-CLI-001
-@pytest.mark.skip(reason="skeleton")
-def test_draft_files_and_compare_sent_print_one_json_object_and_exit_zero():
-    pass
+@pytest.mark.parametrize("command, drafted, expected", [
+    ("draft-files", True, "OK"),
+    ("draft-files", False, "NO_DRAFT"),
+    ("compare-sent", True, "MATCH"),
+    ("compare-sent", False, "NO_DRAFT"),
+])
+def test_draft_files_and_compare_sent_print_one_json_object_and_exit_zero(ws, command, drafted, expected):
+    report = draft(ws)
+    if not drafted:
+        set_invoke(ws, context_refs=[])
+    live(ws, live_item(report))
+    res = ws.run(command, *command_args(ws, command))
+    assert res.returncode == 0, res.stderr
+    out = json.loads(res.stdout)
+    assert isinstance(out, dict) and out["status"] == expected
 
 
 # @spec SPOKE-PROTO-CLI-004
-@pytest.mark.skip(reason="skeleton")
-def test_draft_files_and_compare_sent_without_the_outstanding_dispatch_change_nothing():
-    pass
+@pytest.mark.parametrize("command", NEW_COMMANDS)
+@pytest.mark.parametrize("outstanding", [True, False], ids=["stale-id", "none-outstanding"])
+def test_draft_files_and_compare_sent_without_the_outstanding_dispatch_change_nothing(ws, command, outstanding):
+    report = draft(ws)
+    live(ws, live_item(report))
+    if not outstanding:
+        ws.state["lifecycle"]["dispatched"] = None
+        write_state(ws.sp, ws.state)
+    before = snapshot(ws)
+    out = ws.report(command, *command_args(ws, command), dispatch="d-stale" if outstanding else DISPATCH)
+    assert out["status"] == "NOT_DISPATCHED"
+    assert snapshot(ws) == before
 
 
 # @spec SPOKE-PROTO-CLI-007
-@pytest.mark.skip(reason="skeleton")
-def test_unreadable_live_file_or_unwritable_output_exits_2():
-    pass
+@pytest.mark.parametrize("case", ["live-missing", "live-directory", "notes", "user-note", "title", "body",
+                                  "review", "record"])
+def test_unreadable_live_file_or_unwritable_output_exits_2(ws, case):
+    report = draft(ws, "pr_review" if case == "review" else "pr_create")
+    command, args = "draft-files", []
+    live(ws, live_item(report))
+    if case.startswith("live"):
+        command, args = "compare-sent", ["--live", ws.sd / "absent.json" if case == "live-missing" else ws.sd]
+    elif case in ("notes", "user-note"):
+        command = "invocation"
+        set_invoke(ws, notes="n", user_notes=[{"awaiting": "edit", "phase": "PLAN_S1", "text": "t"}])
+        name = "notes" if case == "notes" else "user-note-1"
+        envelope_file(ws, f"{DISPATCH}.{name}.md").mkdir()
+    elif case == "record":
+        command, args = "compare-sent", ["--live", ws.sd / "live.json"]
+        record_path(ws).mkdir()
+    else:
+        name = {"title": "title.txt", "body": "body.md", "review": "review.json"}[case]
+        envelope_file(ws, f"{DISPATCH}.{name}").mkdir()
+    res = ws.run(command, *args)
+    assert res.returncode == 2, res.stdout + res.stderr
+    assert res.stderr.strip()
 
 
 # ------------------------------------------------------------------ invocation: notes and user notes as files
 
 
+def notes_dispatch(ws, notes=NOTE, user_notes=None):
+    ws.dispatch("forge-qa")
+    if user_notes is None:
+        user_notes = [{"awaiting": "phase_approval", "phase": "PLAN_S1", "text": "first\r\nrequest ✓"},
+                      {"awaiting": "edit", "phase": "PLAN_S3", "text": "second request\n"}]
+    set_invoke(ws, notes=notes, user_notes=user_notes, assigned_scope=["tests/**"], context_refs=["/x/y.json"])
+    return user_notes
+
+
+def note_files(ws, count):
+    return [envelope_file(ws, f"{DISPATCH}.user-note-{n}.md").resolve() for n in range(1, count + 1)]
+
+
 # @spec SPOKE-PROTO-INV-001
-@pytest.mark.skip(reason="skeleton")
-def test_invocation_returns_invoke_changed_only_in_notes_and_user_notes():
-    pass
+def test_invocation_returns_invoke_changed_only_in_notes_and_user_notes(ws):
+    notes_dispatch(ws)
+    original = copy.deepcopy(ws.state["lifecycle"]["invoke"])
+    out = ws.report("invocation")
+    assert out["status"] == "OK"
+    assert out["phase"] == "QA_FULL"
+    kept = {k: v for k, v in original.items() if k not in ("notes", "user_notes")}
+    assert {k: v for k, v in out["invoke"].items() if k not in ("notes", "user_notes")} == kept
+    assert set(out["invoke"]) == set(original)
+    assert read_state(ws.sp) == ws.state  # state.json keeps the full text
 
 
 # @spec SPOKE-PROTO-INV-002
-@pytest.mark.skip(reason="skeleton")
-def test_invocation_writes_only_the_note_files_and_deletes_none():
-    pass
+def test_invocation_writes_only_the_note_files_and_deletes_none(ws):
+    notes_dispatch(ws)
+    put(envelope_file(ws, "d-old.user-note-3.md"), "earlier")
+    put(envelope_file(ws, f"{DISPATCH}.user-note-9.md"), "leftover")
+    (ws.repo / "src").mkdir()
+    (ws.repo / "src" / "wip.py").write_text("w\n")
+    before = snapshot(ws)
+    assert ws.report("invocation")["status"] == "OK"
+    written, deleted = changed(before, snapshot(ws))
+    expected = [envelope_file(ws, f"{DISPATCH}.notes.md"), *note_files(ws, 2)]
+    assert {Path(p).resolve() for p in written} == {p.resolve() for p in expected}
+    assert not deleted
+    again = snapshot(ws)
+    assert ws.report("invocation")["status"] == "OK"
+    assert snapshot(ws) == again
 
 
 # @spec SPOKE-PROTO-INV-003
-@pytest.mark.skip(reason="skeleton")
-def test_invocation_writes_notes_exactly_to_the_notes_file():
-    pass
+@pytest.mark.parametrize("notes", [NOTE, "x\n", ""], ids=["mixed-endings", "newline", "empty"])
+def test_invocation_writes_notes_exactly_to_the_notes_file(ws, notes):
+    notes_dispatch(ws, notes=notes)
+    path = put(envelope_file(ws, f"{DISPATCH}.notes.md"), "stale text that is longer than the new one" * 4)
+    ws.report("invocation")
+    assert path.read_bytes() == notes.encode("utf-8")
 
 
 # @spec SPOKE-PROTO-INV-004
-@pytest.mark.skip(reason="skeleton")
-def test_invocation_writes_each_user_note_exactly_to_its_own_file():
-    pass
+def test_invocation_writes_each_user_note_exactly_to_its_own_file(ws):
+    entries = notes_dispatch(ws)
+    paths = note_files(ws, len(entries))
+    put(paths[0], "stale")
+    ws.report("invocation")
+    assert [p.read_bytes() for p in paths] == [e["text"].encode("utf-8") for e in entries]
 
 
 # @spec SPOKE-PROTO-INV-005
-@pytest.mark.skip(reason="skeleton")
-def test_invocation_returns_notes_as_a_path_or_null():
-    pass
+@pytest.mark.parametrize("notes", [NOTE, None], ids=["notes", "null"])
+def test_invocation_returns_notes_as_a_path_or_null(ws, notes):
+    notes_dispatch(ws, notes=notes, user_notes=[])
+    res = run_script("forge_spoke.py", "invocation", "--state", os.path.relpath(ws.sp, ws.repo),
+                     "--dispatch", DISPATCH, cwd=ws.repo)  # a relative --state still gives absolute paths
+    assert res.returncode == 0, res.stderr
+    got = res.json["invoke"]["notes"]
+    path = envelope_file(ws, f"{DISPATCH}.notes.md")
+    if notes is None:
+        assert got is None and not path.exists()
+    else:
+        assert Path(got).is_absolute() and Path(got).resolve() == path.resolve()
 
 
 # @spec SPOKE-PROTO-INV-006
-@pytest.mark.skip(reason="skeleton")
-def test_invocation_returns_user_notes_as_paths_without_text():
-    pass
+@pytest.mark.parametrize("has_key", [True, False], ids=["entries", "no-user-notes"])
+def test_invocation_returns_user_notes_as_paths_without_text(ws, has_key):
+    if not has_key:
+        ws.dispatch("forge-qa")
+        assert ws.report("invocation")["invoke"]["user_notes"] == []
+        return
+    entries = notes_dispatch(ws)
+    res = ws.run("invocation")
+    got = res.json["invoke"]["user_notes"]
+    assert [set(e) for e in got] == [{"awaiting", "phase", "path"}] * len(entries)
+    assert [(e["awaiting"], e["phase"]) for e in got] == [(e["awaiting"], e["phase"]) for e in entries]
+    assert all(Path(e["path"]).is_absolute() for e in got)
+    assert [Path(e["path"]).resolve() for e in got] == note_files(ws, len(entries))
+    assert "second request" not in res.stdout
+
+
+STATE_FIELDS = ["identity", "config", "anchors", "scope_manifest", "approvals", "council_decisions"]
 
 
 # @spec SPOKE-PROTO-INV-007
-@pytest.mark.skip(reason="skeleton")
-def test_invocation_returns_only_the_listed_state_fields():
-    pass
+@pytest.mark.parametrize("present", [True, False], ids=["present", "missing"])
+def test_invocation_returns_only_the_listed_state_fields(ws, present):
+    ws.dispatch("forge-qa", lifecycle={"spec_work": False, "after_reconcile": "QA_FULL",
+                                       "user_notes": [{"text": "SECRET-NOTE"}]})
+    ws.state["blockers"] = [{"id": "blk-1", "details": "SECRET-NOTE"}]
+    ws.state["approvals"] = [{"paths": ["src/a.py"]}]
+    ws.state["lifecycle"]["repair_queue"] = [{"notes": "SECRET-NOTE"}]
+    if not present:
+        del ws.state["approvals"]
+        del ws.state["lifecycle"]["spec_work"]
+        del ws.state["lifecycle"]["after_reconcile"]
+    write_state(ws.sp, ws.state)
+    res = ws.run("invocation")
+    expected = {k: ws.state.get(k) for k in STATE_FIELDS}
+    expected["lifecycle"] = {k: ws.state["lifecycle"].get(k) for k in ("spec_work", "after_reconcile")}
+    assert res.json["state"] == expected
+    assert "SECRET-NOTE" not in res.stdout
 
 
 # ------------------------------------------------------------------ finish: REPORT_SENT needs a matching comparison
 
 
+def record(**fields):
+    return {"dispatch_id": DISPATCH, "url": URL, "match": True, "parts": [], **fields}
+
+
 # @spec SPOKE-PROTO-FIN-023
-@pytest.mark.skip(reason="skeleton")
-def test_report_sent_without_a_matching_comparison_of_this_dispatch_is_a_problem():
-    pass
+@pytest.mark.parametrize("case", ["no-draft", "no-record", "other-dispatch", "differs", "other-url"])
+def test_report_sent_without_a_matching_comparison_of_this_dispatch_is_a_problem(ws, case):
+    draft(ws)
+    put(record_path(ws), {
+        "other-dispatch": record(dispatch_id="d-earlier"),
+        "differs": record(match=False, parts=["body"]),
+        "other-url": record(url=URL + "3"),
+    }.get(case, record()))
+    if case == "no-record":
+        record_path(ws).unlink()
+    if case == "no-draft":
+        set_invoke(ws, context_refs=[])
+    out = ws.finish(ok(status="REPORT_SENT", report={"url": URL}))
+    assert out["status"] == "INVALID" and out["problems"]
+
+
+# @spec SPOKE-PROTO-FIN-023, SPOKE-PROTO-SENT-014
+def test_report_sent_finishes_after_compare_sent_matches(ws):
+    report = draft(ws)
+    assert compare(ws, live_item(report))["status"] == "MATCH"
+    assert ws.finish(ok(status="REPORT_SENT", report={"url": URL}))["status"] == "FINISHED"
 
 
 # ------------------------------------------------------------------ draft-files
 
 
+TEXT = "Line one\r\nNaïve — ✓  \n\nno newline at end"
+KINDS = list(REPORTS)
+TITLED = ["pr_create", "pr_update", "issue_create"]
+FIELDS = {"pr_create": ["base", "head"], "pr_update": ["number"], "pr_review": ["number", "commit_id", "event"],
+          "issue_create": [], "issue_comment": ["issue"]}
+NAMES = {"title": "title.txt", "body": "body.md", "review": "review.json"}
+
+
+def file_keys(kind):
+    return (["title"] if kind in TITLED else []) + ["body"] + (["review"] if kind == "pr_review" else [])
+
+
+def output_file(ws, key):
+    return envelope_file(ws, f"{DISPATCH}.{NAMES[key]}")
+
+
 # @spec SPOKE-PROTO-FILES-001
-@pytest.mark.skip(reason="skeleton")
-def test_drafted_report_is_the_report_of_the_first_context_ref_envelope():
-    pass
+def test_drafted_report_is_the_report_of_the_first_context_ref_envelope(ws):
+    draft(ws, body="first")
+    second = put(envelope_file(ws, "d-second.json"),
+                 {"status": "REPORT_DRAFTED", "summary": "s", "report": {**REPORTS["pr_create"], "body": "second"}})
+    set_invoke(ws, context_refs=[*ws.state["lifecycle"]["invoke"]["context_refs"], str(second)])
+    assert ws.report("draft-files")["status"] == "OK"
+    assert output_file(ws, "body").read_text() == "first"
 
 
-# @spec SPOKE-PROTO-FILES-002
-@pytest.mark.skip(reason="skeleton")
-def test_draft_files_without_a_drafted_report_returns_no_draft_and_writes_nothing():
-    pass
+NOT_DRAFTS = {
+    "not-json": "not json",
+    "array": "[]",
+    "other-status": {"status": "REPORT_SENT", "report": REPORTS["pr_create"]},
+    "no-report": {"status": "REPORT_DRAFTED"},
+    "bad-report": {"status": "REPORT_DRAFTED", "report": {"kind": "pr_create", "title": "t", "body": "b"}},
+}
+
+
+# @spec SPOKE-PROTO-FILES-001, SPOKE-PROTO-FILES-002
+@pytest.mark.parametrize("case", ["no-refs", "missing-file", *NOT_DRAFTS])
+def test_draft_files_without_a_drafted_report_returns_no_draft_and_writes_nothing(ws, case):
+    draft(ws, envelope=NOT_DRAFTS.get(case, "{}"))
+    if case == "no-refs":
+        set_invoke(ws, context_refs=[])
+    if case == "missing-file":
+        set_invoke(ws, context_refs=[str(envelope_file(ws, "d-absent.json"))])
+    before = snapshot(ws)
+    out = ws.report("draft-files")
+    assert out["status"] == "NO_DRAFT"
+    assert isinstance(out["detail"], str) and out["detail"]
+    assert snapshot(ws) == before
 
 
 # @spec SPOKE-PROTO-FILES-003
-@pytest.mark.skip(reason="skeleton")
-def test_draft_files_writes_the_title_exactly():
-    pass
+@pytest.mark.parametrize("kind", TITLED)
+def test_draft_files_writes_the_title_exactly(ws, kind):
+    draft(ws, kind, title=TEXT)
+    ws.report("draft-files")
+    assert output_file(ws, "title").read_bytes() == TEXT.encode("utf-8")
 
 
 # @spec SPOKE-PROTO-FILES-004
-@pytest.mark.skip(reason="skeleton")
-def test_draft_files_writes_the_body_exactly():
-    pass
+@pytest.mark.parametrize("kind", KINDS)
+def test_draft_files_writes_the_body_exactly(ws, kind):
+    draft(ws, kind, body=TEXT)
+    ws.report("draft-files")
+    assert output_file(ws, "body").read_bytes() == TEXT.encode("utf-8")
+    assert output_file(ws, "title").exists() == (kind in TITLED)
 
 
 # @spec SPOKE-PROTO-FILES-005
-@pytest.mark.skip(reason="skeleton")
-def test_draft_files_writes_the_review_payload_unchanged():
-    pass
+def test_draft_files_writes_the_review_payload_unchanged(ws):
+    comments = [{"path": "src/a.py", "line": 3, "side": "RIGHT", "body": TEXT, "start_line": 1}]
+    report = draft(ws, "pr_review", body=TEXT, comments=comments)
+    ws.report("draft-files")
+    got = json.loads(output_file(ws, "review").read_bytes().decode("utf-8"))
+    assert got == {k: report[k] for k in ("commit_id", "event", "body", "comments")}
 
 
 # @spec SPOKE-PROTO-FILES-006
-@pytest.mark.skip(reason="skeleton")
-def test_draft_files_returns_kind_file_paths_and_the_kind_fields():
-    pass
+@pytest.mark.parametrize("kind", KINDS)
+def test_draft_files_returns_kind_file_paths_and_the_kind_fields(ws, kind):
+    report = draft(ws, kind)
+    out = ws.report("draft-files")
+    files = out.pop("files")
+    assert out == {"status": "OK", "kind": kind, "compared": None, **{k: report[k] for k in FIELDS[kind]}}
+    assert sorted(files) == sorted(file_keys(kind))
+    for key, path in files.items():
+        assert Path(path).is_absolute() and Path(path).resolve() == output_file(ws, key).resolve()
+        assert Path(path).is_file()
 
 
 # @spec SPOKE-PROTO-FILES-007
-@pytest.mark.skip(reason="skeleton")
-def test_draft_files_does_not_print_title_body_or_comments():
-    pass
+@pytest.mark.parametrize("kind", KINDS)
+def test_draft_files_does_not_print_title_body_or_comments(ws, kind):
+    fields = {"body": "SECRET-BODY"}
+    if kind in TITLED:
+        fields["title"] = "SECRET-TITLE"
+    if kind == "pr_review":
+        fields["comments"] = [{"path": "src/a.py", "line": 3, "side": "RIGHT", "body": "SECRET-COMMENT"}]
+    draft(ws, kind, **fields)
+    res = ws.run("draft-files")
+    assert res.returncode == 0, res.stderr
+    assert res.json["status"] == "OK"
+    assert "SECRET" not in res.stdout
 
 
 # @spec SPOKE-PROTO-FILES-008
-@pytest.mark.skip(reason="skeleton")
-def test_draft_files_returns_the_comparison_record_of_any_dispatch_or_null():
-    pass
+@pytest.mark.parametrize("match", [True, False, None], ids=["match", "differs", "none"])
+def test_draft_files_returns_the_comparison_record_of_any_dispatch_or_null(ws, match):
+    draft(ws)
+    if match is not None:
+        put(record_path(ws), record(dispatch_id="d-earlier", match=match, parts=[] if match else ["body"]))
+    out = ws.report("draft-files")
+    assert out["status"] == "OK"
+    assert out["compared"] == (None if match is None else {"url": URL, "match": match})
 
 
 # @spec SPOKE-PROTO-FILES-009
-@pytest.mark.skip(reason="skeleton")
-def test_draft_files_changes_no_other_file_and_deletes_none():
-    pass
+def test_draft_files_changes_no_other_file_and_deletes_none(ws):
+    draft(ws, "pr_review")
+    put(record_path(ws), record())
+    put(envelope_file(ws, "d-old.body.md"), "earlier")
+    put(envelope_file(ws, f"{DISPATCH}.title.txt"), "leftover")
+    before = snapshot(ws)
+    assert ws.report("draft-files")["status"] == "OK"
+    written, deleted = changed(before, snapshot(ws))
+    assert {Path(p).resolve() for p in written} == {output_file(ws, k).resolve() for k in ("body", "review")}
+    assert not deleted
 
 
 # ------------------------------------------------------------------ compare-sent
 
 
 # @spec SPOKE-PROTO-SENT-001
-@pytest.mark.skip(reason="skeleton")
-def test_compare_sent_outside_send_mode_or_without_a_draft_returns_no_draft():
-    pass
+@pytest.mark.parametrize("case", ["draft-mode", "no-refs", "missing-file", *NOT_DRAFTS])
+def test_compare_sent_outside_send_mode_or_without_a_draft_returns_no_draft(ws, case):
+    draft(ws, mode="draft" if case == "draft-mode" else "send",
+          envelope=NOT_DRAFTS.get(case, None if case == "draft-mode" else "{}"))
+    if case == "no-refs":
+        set_invoke(ws, context_refs=[])
+    if case == "missing-file":
+        set_invoke(ws, context_refs=[str(envelope_file(ws, "d-absent.json"))])
+    out = compare(ws, live_item(REPORTS["pr_create"]))
+    assert out["status"] == "NO_DRAFT"
+    assert isinstance(out["detail"], str) and out["detail"]
+    assert not record_path(ws).exists()
 
 
 # @spec SPOKE-PROTO-SENT-002
-@pytest.mark.skip(reason="skeleton")
-def test_compare_sent_reads_live_items_from_values_nested_lists_and_reviews():
-    pass
+@pytest.mark.parametrize("shape", ["single", "concatenated", "list", "nested-lists", "reviews",
+                                   "reviews-in-list", "empty"])
+def test_compare_sent_reads_live_items_from_values_nested_lists_and_reviews(ws, shape):
+    report = draft(ws, "issue_comment")
+    item, other = live_item(report), live_item(report, url=URL + "0", body="other")
+    wrapper = {"comments": [live_item(report, url=URL + "c")], "reviews": [other, item]}
+    values = {"single": [item], "concatenated": [other, [], item], "list": [[other, item]],
+              "nested-lists": [[[other], [[item]]], []], "reviews": [wrapper], "reviews-in-list": [[wrapper]],
+              "empty": []}[shape]
+    out = compare(ws, *values, url=URL)
+    assert out["status"] == ("NOT_FOUND" if shape == "empty" else "MATCH")
+    if shape.startswith("reviews"):
+        assert compare(ws, *values, url=URL + "c")["status"] == "NOT_FOUND"  # comments are not items
+
+
+# @spec SPOKE-PROTO-SENT-002
+def test_compare_sent_reads_values_written_back_to_back(ws):
+    report = draft(ws, "issue_comment")
+    raw = (json.dumps([]) + json.dumps(live_item(report))).encode()
+    assert compare(ws, raw=raw, url=URL)["status"] == "MATCH"
 
 
 # @spec SPOKE-PROTO-SENT-003
-@pytest.mark.skip(reason="skeleton")
-def test_unparsable_live_file_returns_live_invalid():
-    pass
+@pytest.mark.parametrize("raw", [
+    b"not json", b'[{"body": "a"', b'{"body": "a"} trailing', b"\xff\xfe{}", b"3", b'"text"', b"null",
+    b"[1]", b'[[{}], ["x"]]', b"{} 7", b'{"comments": [], "reviews": [1]}',
+], ids=["text", "truncated", "trailing", "not-utf8", "number", "string", "null", "list-of-number",
+        "nested-string", "second-value", "review-not-object"])
+def test_unparsable_live_file_returns_live_invalid(ws, raw):
+    draft(ws)
+    out = compare(ws, raw=raw)
+    assert out["status"] == "LIVE_INVALID"
+    assert isinstance(out["detail"], str) and out["detail"]
 
 
 # @spec SPOKE-PROTO-SENT-004
-@pytest.mark.skip(reason="skeleton")
-def test_live_item_url_prefers_html_url_and_missing_title_or_body_is_empty():
-    pass
+def test_live_item_url_prefers_html_url_and_missing_title_or_body_is_empty(ws):
+    draft(ws, title="", body="")
+    api = URL + "-api"
+    both = {"url": api, "html_url": URL}
+    out = compare(ws, both, url=URL)
+    assert (out["status"], out["url"]) == ("MATCH", URL)
+    assert compare(ws, both, url=api)["status"] == "NOT_FOUND"
+    out = compare(ws, {"url": api, "title": None, "body": None}, url=api)
+    assert (out["status"], out["url"]) == ("MATCH", api)
+
+
+# @spec SPOKE-PROTO-SENT-004
+@pytest.mark.parametrize("item", [{}, {"title": None, "body": None}], ids=["missing", "null"])
+def test_missing_live_text_differs_from_a_non_empty_draft(ws, item):
+    draft(ws)
+    out = compare(ws, {"html_url": URL, **item}, url=URL)
+    assert (out["status"], out["parts"]) == ("DIFFERS", ["title", "body"])
 
 
 # @spec SPOKE-PROTO-SENT-005
-@pytest.mark.skip(reason="skeleton")
-def test_texts_are_equal_apart_from_crlf_and_trailing_whitespace():
-    pass
+@pytest.mark.parametrize("drafted, sent, equal", [
+    ("a\nb", "a\r\nb", True),
+    ("a\r\nb", "a\nb", True),
+    ("a\nb", "a\nb  \r\n\n\t", True),
+    ("a\nb\n\n", "a\nb", True),
+    ("a\nb", " a\nb", False),
+    ("a\nb", "a \nb", False),
+    ("a\nb", "a\rb", False),
+    ("a\nb", "a\nb.", False),
+], ids=["live-crlf", "draft-crlf", "live-trailing", "draft-trailing", "leading", "inner-space", "bare-cr", "text"])
+def test_texts_are_equal_apart_from_crlf_and_trailing_whitespace(ws, drafted, sent, equal):
+    draft(ws, "issue_comment", body=drafted)
+    assert compare(ws, {"html_url": URL, "body": sent}, url=URL)["status"] == ("MATCH" if equal else "DIFFERS")
 
 
 # @spec SPOKE-PROTO-SENT-006
-@pytest.mark.skip(reason="skeleton")
-def test_url_option_selects_the_live_item_with_that_url():
-    pass
+@pytest.mark.parametrize("kind", KINDS)
+def test_url_option_selects_the_live_item_with_that_url(ws, kind):
+    report = draft(ws, kind)
+    chosen = live_item(report, body="changed on GitHub")
+    out = compare(ws, [live_item(report, url=URL + "0", number=99), chosen], url=URL)  # no --author needed
+    assert (out["status"], out["url"], out["parts"]) == ("DIFFERS", URL, ["body"])
 
 
 # @spec SPOKE-PROTO-SENT-007
-@pytest.mark.skip(reason="skeleton")
-def test_pr_create_compares_the_first_live_item():
-    pass
+def test_pr_create_compares_the_first_live_item(ws):
+    report = draft(ws, "pr_create")
+    first = live_item(report, url=URL + "1", title="Something else", body="unrelated")
+    out = compare(ws, [first, live_item(report)])
+    assert (out["status"], out["url"], out["parts"]) == ("DIFFERS", URL + "1", ["title", "body"])
 
 
 # @spec SPOKE-PROTO-SENT-008
-@pytest.mark.skip(reason="skeleton")
-def test_pr_update_compares_the_first_item_with_equal_title_and_body():
-    pass
+def test_pr_update_compares_the_first_item_with_equal_title_and_body(ws):
+    report = draft(ws, "pr_update")
+    items = [live_item(report, url=URL + "1", title="old"), live_item(report, url=URL + "2", body="old"),
+             live_item(report, url=URL + "3"), live_item(report, url=URL + "4")]
+    out = compare(ws, items)
+    assert (out["status"], out["url"]) == ("MATCH", URL + "3")
+    assert compare(ws, items[:2])["status"] == "NOT_FOUND"
+
+
+def review_item(report, url, login="me", **fields):
+    return {"html_url": url, "user": {"login": login}, "commit_id": report["commit_id"], "body": report["body"],
+            **fields}
 
 
 # @spec SPOKE-PROTO-SENT-009
-@pytest.mark.skip(reason="skeleton")
-def test_pr_review_compares_the_last_review_by_the_author_on_the_commit_with_the_body():
-    pass
+def test_pr_review_compares_the_last_review_by_the_author_on_the_commit_with_the_body(ws):
+    report = draft(ws, "pr_review")
+    no_user = review_item(report, URL + "n")
+    del no_user["user"]
+    items = [review_item(report, URL + "1"), review_item(report, URL + "2"),
+             review_item(report, URL + "a", login="someone"), review_item(report, URL + "c", commit_id="fff"),
+             review_item(report, URL + "b", body="other"), review_item(report, URL + "u", user=None), no_user]
+    out = compare(ws, {"comments": [], "reviews": items}, author="me")
+    assert (out["status"], out["url"]) == ("MATCH", URL + "2")
+    assert compare(ws, items, author="nobody")["status"] == "NOT_FOUND"
 
 
 # @spec SPOKE-PROTO-SENT-010
-@pytest.mark.skip(reason="skeleton")
-def test_pr_review_without_url_or_author_exits_2():
-    pass
+def test_pr_review_without_url_or_author_exits_2(ws):
+    report = draft(ws, "pr_review")
+    res = ws.run("compare-sent", "--live", live(ws, review_item(report, URL)))
+    assert res.returncode == 2
+    assert "author" in res.stderr
+    assert not record_path(ws).exists()
 
 
 # @spec SPOKE-PROTO-SENT-011
-@pytest.mark.skip(reason="skeleton")
-def test_issue_create_compares_the_highest_numbered_issue_with_the_body():
-    pass
+def test_issue_create_compares_the_highest_numbered_issue_with_the_body(ws):
+    report = draft(ws, "issue_create")
+    items = [live_item(report, url=URL + "5", number=5), live_item(report, url=URL + "9", number=9, title="edited"),
+             live_item(report, url=URL + "7", number=7), live_item(report, url=URL + "12", number=12, body="other")]
+    out = compare(ws, items)
+    assert (out["status"], out["url"], out["parts"]) == ("DIFFERS", URL + "9", ["title"])
 
 
 # @spec SPOKE-PROTO-SENT-012
-@pytest.mark.skip(reason="skeleton")
-def test_issue_comment_compares_the_last_comment_with_the_body():
-    pass
+def test_issue_comment_compares_the_last_comment_with_the_body(ws):
+    report = draft(ws, "issue_comment")
+    items = [live_item(report, url=URL + "1"), live_item(report, url=URL + "2", body=report["body"] + "\r\n"),
+             live_item(report, url=URL + "3", body="other")]
+    out = compare(ws, items)
+    assert (out["status"], out["url"]) == ("MATCH", URL + "2")
 
 
 # @spec SPOKE-PROTO-SENT-013
-@pytest.mark.skip(reason="skeleton")
-def test_compare_sent_returns_match_or_differs_with_the_parts_of_the_kind():
-    pass
+@pytest.mark.parametrize("kind", KINDS)
+@pytest.mark.parametrize("wrong", [[], ["title"], ["body"], ["title", "body"]],
+                         ids=["equal", "title", "body", "both"])
+def test_compare_sent_returns_match_or_differs_with_the_parts_of_the_kind(ws, kind, wrong):
+    report = draft(ws, kind)
+    item = live_item(report, **{part: "changed" for part in wrong})
+    parts = [p for p in wrong if p == "body" or kind in TITLED]
+    out = compare(ws, item, url=URL)
+    assert out["url"] == URL
+    assert out["status"] == ("DIFFERS" if parts else "MATCH")
+    if parts:
+        assert out["parts"] == parts
 
 
 # @spec SPOKE-PROTO-SENT-014
-@pytest.mark.skip(reason="skeleton")
-def test_compare_sent_writes_and_replaces_the_comparison_record():
-    pass
+def test_compare_sent_writes_and_replaces_the_comparison_record(ws):
+    report = draft(ws)
+    put(record_path(ws), record(dispatch_id="d-earlier", url="old"))
+    assert compare(ws, live_item(report, body="changed"))["status"] == "DIFFERS"
+    assert json.loads(record_path(ws).read_text()) == record(match=False, parts=["body"])
+    assert compare(ws, live_item(report))["status"] == "MATCH"
+    assert json.loads(record_path(ws).read_text()) == record()
 
 
 # @spec SPOKE-PROTO-SENT-015
-@pytest.mark.skip(reason="skeleton")
-def test_no_qualifying_live_item_returns_not_found():
-    pass
+@pytest.mark.parametrize("kind, url", [
+    *((k, URL + "x") for k in KINDS), *((k, None) for k in KINDS),
+], ids=[*(f"{k}-url" for k in KINDS), *(f"{k}-search" for k in KINDS)])
+def test_no_qualifying_live_item_returns_not_found(ws, kind, url):
+    report = draft(ws, kind)
+    # an open pull request of any text qualifies for pr_create, so its search gets no item
+    items = [] if kind == "pr_create" and url is None else [live_item(report, body="other", number=1)]
+    assert compare(ws, items, url=url, author="me")["status"] == "NOT_FOUND"
 
 
 # @spec SPOKE-PROTO-SENT-016
-@pytest.mark.skip(reason="skeleton")
-def test_compare_sent_changes_no_file_but_the_comparison_record():
-    pass
+@pytest.mark.parametrize("raw, status", [
+    (None, "MATCH"), (b"[]", "NOT_FOUND"), (b"not json", "LIVE_INVALID"),
+], ids=["match", "not-found", "live-invalid"])
+def test_compare_sent_changes_no_file_but_the_comparison_record(ws, raw, status):
+    report = draft(ws)
+    put(record_path(ws), record(dispatch_id="d-earlier"))
+    path = live(ws, live_item(report), raw=raw)
+    before = snapshot(ws)
+    assert ws.report("compare-sent", "--live", path)["status"] == status
+    written, deleted = changed(before, snapshot(ws))
+    assert {Path(p).resolve() for p in written} == ({record_path(ws).resolve()} if status == "MATCH" else set())
+    assert not deleted
 
 
 # @spec SPOKE-PROTO-SENT-017
-@pytest.mark.skip(reason="skeleton")
-def test_compare_sent_answers_with_the_first_failure_that_applies():
-    pass
+@pytest.mark.parametrize("case", ["dispatch-before-draft", "draft-before-author", "draft-before-live",
+                                  "author-before-live"])
+def test_compare_sent_answers_with_the_first_failure_that_applies(ws, case):
+    draft(ws, "pr_review")
+    absent = ws.sd / "absent.json"
+    if case != "author-before-live":
+        set_invoke(ws, context_refs=[])
+    if case == "dispatch-before-draft":
+        assert ws.report("compare-sent", "--live", absent, dispatch="d-stale")["status"] == "NOT_DISPATCHED"
+    elif case == "draft-before-author":
+        assert compare(ws, raw=b"not json")["status"] == "NO_DRAFT"
+    elif case == "draft-before-live":
+        assert ws.report("compare-sent", "--live", absent, "--author", "me")["status"] == "NO_DRAFT"
+    else:
+        res = ws.run("compare-sent", "--live", absent)
+        assert res.returncode == 2
+        assert "author" in res.stderr
