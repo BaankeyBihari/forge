@@ -24,7 +24,7 @@ jobs:
         run: |
           tag=$(scripts/next-version.sh)
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
-      - uses: jdx/mise-action@v5
+      - uses: jdx/mise-action@186c1e6956aee58542de6e7351b962c1cfdb5f59 # v5.9.0
         with:
           install_args: python@3.11 uv pipx:nox
       - run: mise run test:3.11
