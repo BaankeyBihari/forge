@@ -298,6 +298,7 @@ def _scan(command, follow=True):
     bodies = []  # (start, end) of their bodies still being read
     body_until = 0  # where the last of those bodies ends
     buried = set()  # body starts of the brackets opened inside one
+    missing = set()  # here-documents with no delimiter line, so each is searched for only once
     i, n = 0, len(command)
 
     def check_open():
@@ -463,10 +464,13 @@ def _scan(command, follow=True):
             for opened, here in heres:
                 if any(f[3] > opened and f[1] != "paren" for f in stack):
                     raise ValueError("cannot tell where a here-document body starts")
+                # after a backslash, an earlier search may have joined this line to the one before
+                if here in missing and command[start - 2:start - 1] != "\\":
+                    continue
                 end = _body_end(command, start, *here)
-                if end is None:
-                    body_until = n
-                    break
+                if end is None:  # perhaps a shift, as in a[1<<2]: later here-documents are still followed
+                    missing.add(here)
+                    continue
                 bodies.append((start, end))
                 body_until, start = end, end + 1
             heres.clear()
