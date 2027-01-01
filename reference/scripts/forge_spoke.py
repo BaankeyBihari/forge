@@ -10,7 +10,8 @@ Design: docs/intent/spokes/protocol/protocol-design.md. Specs: docs/intent/spoke
     forge_spoke.py draft-files  --state PATH --dispatch ID
     forge_spoke.py compare-sent --state PATH --dispatch ID --live FILE [--url URL] [--author LOGIN]
 
-Prints one JSON object with a status and exits 0; a usage error exits 2 with the message on stderr.
+Prints one JSON object with a status and exits 0; a usage error, a file argument that cannot be read, or an
+output file that cannot be written exits 2 with the message on stderr.
 """
 
 # @spec SPOKE-PROTO-CLI-006
@@ -142,10 +143,34 @@ def ruling_problems(ruling, council):
 # --------------------------------------------------------------------- commands
 
 
-# @spec SPOKE-PROTO-INV-001, SPOKE-PROTO-INV-002
-def invocation(state):
+def envelope_file(sd, name):
+    return sd / "envelopes" / name
+
+
+def write_text(path, value):
+    """Write exactly value, in UTF-8 with its line endings unchanged; returns the path as a string."""
+    path.write_bytes(value.encode("utf-8"))
+    return str(path)
+
+
+# @spec SPOKE-PROTO-INV-001, SPOKE-PROTO-INV-002, SPOKE-PROTO-INV-003, SPOKE-PROTO-INV-004
+# @spec SPOKE-PROTO-INV-005, SPOKE-PROTO-INV-006, SPOKE-PROTO-INV-007
+def invocation(state, sd):
     lc = state["lifecycle"]
-    return {"status": "OK", "invoke": lc.get("invoke"), "phase": lc.get("current_phase"), "state": state}
+    invoke, dispatch = lc.get("invoke"), lc["dispatched"]["dispatch_id"]
+    if invoke is not None:
+        invoke = dict(invoke)
+        if invoke.get("notes") is not None:
+            invoke["notes"] = write_text(envelope_file(sd, f"{dispatch}.notes.md"), invoke["notes"])
+        invoke["user_notes"] = [
+            {"awaiting": e.get("awaiting"), "phase": e.get("phase"),
+             "path": write_text(envelope_file(sd, f"{dispatch}.user-note-{n}.md"), e["text"])}
+            for n, e in enumerate(invoke.get("user_notes") or [], 1)]
+    # the rest of state repeats the text of the notes, and long output can be shortened
+    shown = {k: state.get(k) for k in ("identity", "config", "anchors", "scope_manifest", "approvals",
+                                       "council_decisions")}
+    shown["lifecycle"] = {k: lc.get(k) for k in ("spec_work", "after_reconcile")}
+    return {"status": "OK", "invoke": invoke, "phase": lc.get("current_phase"), "state": shown}
 
 
 def _git_in(repo, args, data):
@@ -252,7 +277,8 @@ def commit(state, repo, message, stage):
 # @spec SPOKE-PROTO-FIN-005, SPOKE-PROTO-FIN-006, SPOKE-PROTO-FIN-007, SPOKE-PROTO-FIN-008, SPOKE-PROTO-FIN-009
 # @spec SPOKE-PROTO-FIN-010, SPOKE-PROTO-FIN-011, SPOKE-PROTO-FIN-012, SPOKE-PROTO-FIN-013, SPOKE-PROTO-FIN-014
 # @spec SPOKE-PROTO-FIN-015, SPOKE-PROTO-FIN-016, SPOKE-PROTO-FIN-017, SPOKE-PROTO-FIN-018
-def envelope_problems(env, state, repo, council):
+# @spec SPOKE-PROTO-FIN-023
+def envelope_problems(env, state, repo, sd):
     lc = state["lifecycle"]
     d, phase = lc["dispatched"], lc.get("current_phase")
     agent = d.get("agent")
@@ -314,7 +340,7 @@ def envelope_problems(env, state, repo, council):
                             "pattern of scope_manifest.assigned exactly once")
 
     if status == "COUNCIL_RULING":
-        problems += ruling_problems(env.get("ruling"), council)
+        problems += ruling_problems(env.get("ruling"), sd / "council")
     if status in PUBLISHING and env.get("publish_target") != lc["invoke"].get("mode"):
         problems.append(f"publish_target must be {lc['invoke'].get('mode')}")
     if status == "PR_REVIEW_READY" and not review_ok(env.get("review")):
@@ -325,6 +351,12 @@ def envelope_problems(env, state, repo, council):
     report = env.get("report") if isinstance(env.get("report"), dict) else {}
     if status == "REPORT_SENT" and not text(report.get("url")):
         problems.append("report.url must be a non-empty string")
+    if status == "REPORT_SENT":
+        draft_id = drafted_report(state)[0]
+        rec = comparison_record(sd, draft_id) if draft_id else None
+        if not (rec and rec.get("dispatch_id") == d.get("dispatch_id") and rec.get("match") is True
+                and rec.get("url") == report.get("url")):
+            problems.append("REPORT_SENT needs compare-sent to have returned MATCH for report.url in this dispatch")
     return problems
 
 
@@ -339,7 +371,7 @@ def finish(state, repo, sd):
         env = json.loads(path.read_text())
     except ValueError:
         env = None
-    problems = envelope_problems(env, state, repo, sd / "council")
+    problems = envelope_problems(env, state, repo, sd)
     if problems:
         return {"status": "INVALID", "problems": problems}
     agent, base = d["agent"], d["base_sha"]
@@ -377,26 +409,148 @@ def scope(state, repo):
             "remaining": manifest.get("remaining")}
 
 
-# @spec SPOKE-PROTO-FILES-001, SPOKE-PROTO-FILES-002, SPOKE-PROTO-FILES-003, SPOKE-PROTO-FILES-004
-# @spec SPOKE-PROTO-FILES-005, SPOKE-PROTO-FILES-006, SPOKE-PROTO-FILES-007, SPOKE-PROTO-FILES-008
-# @spec SPOKE-PROTO-FILES-009
+# @spec SPOKE-PROTO-FILES-001
+def drafted_report(state):
+    """(draft's dispatch ID, report, None), or (None, None, detail saying why there is no draft)."""
+    refs = (state["lifecycle"].get("invoke") or {}).get("context_refs") or []
+    if not refs:
+        return None, None, "context_refs is empty"
+    try:
+        env = json.loads(Path(refs[0]).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        return None, None, f"{refs[0]} cannot be read as JSON: {e}"
+    if not (isinstance(env, dict) and env.get("status") == "REPORT_DRAFTED" and report_ok(env.get("report"))):
+        return None, None, f"{refs[0]} is not a REPORT_DRAFTED envelope with a well-formed report"
+    return env.get("dispatch_id") or Path(refs[0]).stem, env["report"], None
+
+
+def record_file(sd, draft_id):
+    return envelope_file(sd, f"{draft_id}.compared.json")
+
+
+def comparison_record(sd, draft_id):
+    try:
+        rec = json.loads(record_file(sd, draft_id).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return rec if isinstance(rec, dict) else None
+
+
+# @spec SPOKE-PROTO-FILES-002, SPOKE-PROTO-FILES-003, SPOKE-PROTO-FILES-004, SPOKE-PROTO-FILES-005
+# @spec SPOKE-PROTO-FILES-006, SPOKE-PROTO-FILES-007, SPOKE-PROTO-FILES-008, SPOKE-PROTO-FILES-009
 def draft_files(state, sd):
-    raise NotImplementedError
+    draft_id, report, detail = drafted_report(state)
+    if report is None:
+        return {"status": "NO_DRAFT", "detail": detail}
+    dispatch, kind = state["lifecycle"]["dispatched"]["dispatch_id"], report["kind"]
+    contents = {}
+    if "title" in REPORT_FIELDS[kind]:
+        contents["title"] = ("title.txt", report["title"])
+    contents["body"] = ("body.md", report["body"])
+    if kind == "pr_review":
+        payload = {k: report[k] for k in ("commit_id", "event", "body", "comments")}
+        contents["review"] = ("review.json", json.dumps(payload))
+    files = {key: write_text(envelope_file(sd, f"{dispatch}.{name}"), value)
+             for key, (name, value) in contents.items()}
+    rec = comparison_record(sd, draft_id)
+    # event is checked by report_ok but is not one of REPORT_FIELDS
+    has = [*REPORT_FIELDS[kind], *(["event"] if kind == "pr_review" else [])]
+    return {"status": "OK", "kind": kind, "files": files,
+            "compared": None if rec is None else {"url": rec.get("url"), "match": rec.get("match")},
+            **{k: report[k] for k in ("number", "base", "head", "commit_id", "event", "issue") if k in has}}
 
 
-# @spec SPOKE-PROTO-SENT-001, SPOKE-PROTO-SENT-002, SPOKE-PROTO-SENT-003, SPOKE-PROTO-SENT-004
-# @spec SPOKE-PROTO-SENT-005, SPOKE-PROTO-SENT-006, SPOKE-PROTO-SENT-007, SPOKE-PROTO-SENT-008
-# @spec SPOKE-PROTO-SENT-009, SPOKE-PROTO-SENT-010, SPOKE-PROTO-SENT-011, SPOKE-PROTO-SENT-012
-# @spec SPOKE-PROTO-SENT-013, SPOKE-PROTO-SENT-014, SPOKE-PROTO-SENT-015, SPOKE-PROTO-SENT-016
-# @spec SPOKE-PROTO-SENT-017
+def _items(value):
+    """The live items of one JSON value; ValueError for anything but objects and lists of them."""
+    if isinstance(value, list):
+        for v in value:
+            yield from _items(v)
+    elif not isinstance(value, dict):
+        raise ValueError(f"expected an object or a list, found {type(value).__name__}")
+    elif isinstance(value.get("reviews"), list):
+        yield from _items(value["reviews"])
+    else:
+        yield value
+
+
+# @spec SPOKE-PROTO-SENT-002, SPOKE-PROTO-SENT-003
+def live_items(data):
+    """The items of zero or more JSON values written one after another; ValueError when data is not that."""
+    rest, items, decoder = data.decode("utf-8").strip(), [], json.JSONDecoder()
+    while rest:
+        value, end = decoder.raw_decode(rest)
+        items += _items(value)
+        rest = rest[end:].lstrip()
+    return items
+
+
+# @spec SPOKE-PROTO-SENT-004
+def _live_url(item):
+    return item.get("html_url") or item.get("url")
+
+
+# @spec SPOKE-PROTO-SENT-005
+def _same(live, drafted):
+    def norm(v):
+        return str("" if v is None else v).replace("\r\n", "\n").rstrip()
+
+    return norm(live) == norm(drafted)
+
+
+# @spec SPOKE-PROTO-SENT-007, SPOKE-PROTO-SENT-008, SPOKE-PROTO-SENT-009, SPOKE-PROTO-SENT-011
+# @spec SPOKE-PROTO-SENT-012
+def _earlier_send(items, report, author):
+    kind = report["kind"]
+    if kind == "pr_create":
+        return next(iter(items), None)
+    if kind == "pr_update":
+        return next((i for i in items if all(_same(i.get(k), report[k]) for k in ("title", "body"))), None)
+    hits = [i for i in items if _same(i.get("body"), report["body"])]
+    if kind == "pr_review":
+        hits = [i for i in hits if (i.get("user") or {}).get("login") == author
+                and i.get("commit_id") == report["commit_id"]]
+    if kind == "issue_create":
+        return max(hits, key=lambda i: i.get("number") or 0, default=None)
+    return hits[-1] if hits else None
+
+
+# @spec SPOKE-PROTO-SENT-001, SPOKE-PROTO-SENT-006, SPOKE-PROTO-SENT-010, SPOKE-PROTO-SENT-013
+# @spec SPOKE-PROTO-SENT-014, SPOKE-PROTO-SENT-015, SPOKE-PROTO-SENT-016, SPOKE-PROTO-SENT-017
 def compare_sent(state, sd, live, url, author):
-    raise NotImplementedError
+    if (state["lifecycle"].get("invoke") or {}).get("mode") != "send":
+        return {"status": "NO_DRAFT", "detail": "compare-sent is for a send dispatch"}
+    draft_id, report, detail = drafted_report(state)
+    if report is None:
+        return {"status": "NO_DRAFT", "detail": detail}
+    if url is None and author is None and report["kind"] == "pr_review":
+        raise ValueError("--author is required to search for an earlier pr_review send")
+    data = Path(live).read_bytes()
+    try:
+        items = live_items(data)
+    except (ValueError, RecursionError) as e:
+        return {"status": "LIVE_INVALID", "detail": f"{live}: {e}"}
+    if url is None:
+        item = _earlier_send(items, report, author)
+    else:
+        item = next((i for i in items if _live_url(i) == url), None)
+    if item is None:
+        return {"status": "NOT_FOUND"}
+    compared = ("title", "body") if "title" in REPORT_FIELDS[report["kind"]] else ("body",)
+    parts = [k for k in compared if not _same(item.get(k), report[k])]
+    record = {"dispatch_id": state["lifecycle"]["dispatched"]["dispatch_id"], "url": _live_url(item),
+              "match": not parts, "parts": parts}
+    write_text(record_file(sd, draft_id), json.dumps(record))
+    result = {"status": "DIFFERS" if parts else "MATCH", "url": record["url"]}
+    if parts:
+        result["parts"] = parts
+    return result
 
 
 # --------------------------------------------------------------------------- CLI
 
 
 # @spec SPOKE-PROTO-CLI-001, SPOKE-PROTO-CLI-002, SPOKE-PROTO-CLI-003, SPOKE-PROTO-CLI-004, SPOKE-PROTO-CLI-005
+# @spec SPOKE-PROTO-CLI-007
 # @spec SPOKE-PROTO-COMMIT-006
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="forge_spoke.py")
@@ -429,22 +583,24 @@ def main(argv=None):
     elif args.command != "scope" and (((state.get("lifecycle") or {}).get("dispatched") or {})
                                       .get("dispatch_id") != args.dispatch):
         result = {"status": "NOT_DISPATCHED", "detail": f"dispatch {args.dispatch} is not outstanding"}
-    elif args.command == "invocation":
-        result = invocation(state)
-    elif args.command == "draft-files":
-        result = draft_files(state, Path(args.state).resolve().parent)
-    elif args.command == "compare-sent":
-        result = compare_sent(state, Path(args.state).resolve().parent, args.live, args.url, args.author)
     else:
+        sd = Path(args.state).resolve().parent
         try:
-            repo = verify_gate.Repo(state["identity"]["worktree_path"])
-            if args.command == "commit":
-                result = commit(state, repo, message, args.stage)
-            elif args.command == "finish":
-                result = finish(state, repo, Path(args.state).resolve().parent)
+            if args.command == "invocation":
+                result = invocation(state, sd)
+            elif args.command == "draft-files":
+                result = draft_files(state, sd)
+            elif args.command == "compare-sent":
+                result = compare_sent(state, sd, args.live, args.url, args.author)
             else:
-                result = scope(state, repo)
-        except verify_gate.GitError as e:
+                repo = verify_gate.Repo(state["identity"]["worktree_path"])
+                if args.command == "commit":
+                    result = commit(state, repo, message, args.stage)
+                elif args.command == "finish":
+                    result = finish(state, repo, sd)
+                else:
+                    result = scope(state, repo)
+        except (verify_gate.GitError, OSError, ValueError) as e:
             print(f"forge_spoke.py: {e}", file=sys.stderr)
             return 2
     print(json.dumps(result))

@@ -18,7 +18,7 @@ Before running any command of a reference file, read that file from the `referen
 | `references/pulls.md` | `forge-reporter` | `draft` in the build flow; `send` in the build and PR review flows |
 | `references/ci.md` | `forge-scout` | `CI_WATCH`, `CI_RERUN` |
 
-<!-- @spec GH-RULE-001, GH-RULE-002, GH-RULE-003, GH-RULE-004, GH-RULE-005, GH-RULE-006, GH-RULE-007, GH-RULE-008, GH-RULE-009 -->
+<!-- @spec GH-RULE-001, GH-RULE-002, GH-RULE-003, GH-RULE-004, GH-RULE-005, GH-RULE-006, GH-RULE-007, GH-RULE-008, GH-RULE-009, GH-RULE-010 -->
 ## Rules for every `gh` call
 
 - **Where to run.** In `identity.worktree_path`.
@@ -26,5 +26,6 @@ Before running any command of a reference file, read that file from the `referen
 - **Output.** Ask for JSON with named fields (`--json <fields>`) wherever the command offers it, never `gh`'s human-readable tables.
 - **Failure.** When a `gh` command exits non-zero, end the operation and return `ERROR` with `gh`'s message. Two exits of `gh pr checks` are results, not failures: exit 8 (checks are pending), and an exit whose message says `no checks reported` (an empty list). Every other non-zero exit of it is a failure. When `gh` says it is not authenticated, say in the `ERROR` that the user must run `gh auth login`. Never run `gh auth` yourself.
 - **Reads stay reads.** For a read, pass `gh api` no method other than `GET` (`-X`) and none of `-f`, `-F`, `--raw-field`, `--field`, `--input` (they switch it to `POST`). Never call `gh api graphql`.
-- **Text goes in files.** Text a command sends (a body, a comment, a review) comes from a file in the session scratchpad (`--body-file`, `--input`), never inline.
-- **Titles.** A title, which `gh pr create`, `gh pr edit`, and `gh issue create` take only inline (`--title`), goes in single quotes with each `'` in it written `'\''`.
+- **Text goes in files.** Text a command sends (a body, a comment, a review) comes from the file a script wrote for it (`--body-file`, `--input`), never inline and never from a file you wrote yourself.
+- **Titles.** A title, which `gh pr create`, `gh pr edit`, and `gh issue create` take only inline (`--title`), comes from the file a script wrote for it, as `--title "$(<'<title file>')"`: never typed, and never through `cat`.
+- **Saving a read.** A read whose text a script compares goes to a file in the session scratchpad with `>`, without printing the text.
