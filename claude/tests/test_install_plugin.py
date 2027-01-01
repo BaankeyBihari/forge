@@ -270,3 +270,9 @@ def test_forge_install_json_in_source_refused(plugin, checkout):
 def test_plain_install_refused_over_real_plugin_install(plugin, home):
     ok(plugin("--plugin"))
     refused(plugin(), "INSTALL_OVERLAP")
+
+
+# @spec INST-PLUG-003
+def test_plugin_hook_sets_no_on_failure(plugin, home):
+    ok(plugin("--plugin"))
+    assert "onFailure" not in open(f"{build(home)}/forge/hooks/hooks.json").read()

@@ -1587,3 +1587,223 @@ def test_words_inside_a_double_bracket_pattern_end_neither_it_nor_the_double_bra
 # @spec GUARD-CMD-039
 def test_continued_line_inside_a_substitution_opener_keeps_the_command_whole(ctx):
     assert_blocked(ctx, ["git commit -F <\\\n(cat m) --amend"])
+
+
+# ---------------------------------- here-documents outside double quotes, nesting limits
+
+
+# @spec GUARD-CMD-042
+def test_quote_or_bracket_left_open_in_an_unquoted_context_heredoc_body_raises(ctx):
+    assert_value_error(ctx, [
+        "cat <<E\ndon't\nE\ngit push # it's",
+        "cat <<'E'\ndon't\nE\ngit push # it's",
+        'cat <<E\nsay "a\nE\ngit push # "',
+        "cat <<E\na ` b\nE\ngit push # `",
+        "cat <<E\n:(\nE\ngit status",
+        "cat <<E\n$(\nE\ngit status",
+        "cat <<E\n${x\nE\ngit status",
+        "cat <<E\n$[1\nE\ngit status",
+        "x=$(cat <<E\n:(\nE\n)\ngit push",
+        # the <<, with only (...), $(...), process substitutions, and array assignments around it
+        "x=$(cat <<E\ndon't\nE\n)\ngit push # it's",
+        "(cat <<E\ndon't\nE\n)\ngit push # it's",
+        "cat <(cat <<E\ndon't\nE\n)\ngit push # it's",
+        # the body starts after the bracket that holds the << has closed
+        "(cat <<E)\ndon't\nE\ngit push # it's",
+        "x=$(cat <<E)\ndon't\nE\ngit push # it's",
+        # several here-documents on a line: each body on its own
+        "cat <<A <<B\nx\nA\ndon't\nB\ngit push # it's",
+        "cat <<A <<B\ndon't\nA\nit's\nB\nls",
+    ])
+
+
+# @spec GUARD-CMD-042
+def test_heredoc_body_that_closes_what_it_opens_is_allowed(ctx):
+    assert_allowed(ctx, [
+        "cat <<E\necho \"a (b)\" 'c' `d` $(e) ${f}\nE\nls # it's",
+        "cat <<E\n# don't\nE\nls # it's",
+        "x=$(cat <<E\n1) first\nE\n)\nls",  # a lone ) opens nothing
+        "cat <<E\nbody (",  # no delimiter line
+        "cat <<E; echo '('",  # no newline after the <<
+        "cat <<A <<B\n(x)\nA\n'y'\nB\nls",
+    ])
+
+
+# @spec GUARD-CMD-042, GUARD-CMD-043
+def test_text_that_starts_no_followed_heredoc_raises_nothing(ctx):
+    assert_allowed(ctx, [
+        "cat <<E\ncout <<$x\nE\nls",  # in the body of another here-document
+        "echo $((1<<2))\nls",
+        "(( x = 1 << $y ))\nls",
+        "echo ${x:-<<$y}\nls",
+        "echo `cat <<$X`\nls",
+        "echo '<<$x'\nls",
+        "ls # <<$x\nls",
+        "cat <<<$x\nls",
+    ])
+
+
+# @spec GUARD-CMD-028, GUARD-CMD-042
+@pytest.mark.parametrize("operator, body", [
+    ("<<EOF", "don't\nEOF"),
+    ("<<'EOF'", "don't\nEOF"),
+    ('<<"EOF"', "don't\nEOF"),
+    ("<<\\EOF", "don't\nEOF"),
+    ('<<E"O"F', "don't\nEOF"),
+    ("<<'a b'", "don't\na b"),
+    ("<<EOF", "EOFx\n EOF\nx EOF\ndon't\nEOF"),
+    ("<<-EOF", "don't\n\t\tEOF"),
+    ("<<-'EOF'", "don't\n\tEOF"),
+    ("<<EOF", "\tEOF\ndon't\nEOF"),
+    ("<<EOF", "don't\nEO\\\nF"),
+    ("<<EOF", "x\\\nEOF\ndon't\nEOF"),
+    ("<<EOF", "don't\nx\\\\\nEOF"),
+    ("<<'EOF'", "don't\nx\\\nEOF"),
+    ("<<\\EOF", "don't\nx\\\nEOF"),
+    ("<<'EOF'", "EO\\\nF\ndon't\nEOF"),
+])
+def test_unquoted_context_heredoc_body_ends_at_its_delimiter_line(ctx, operator, body):
+    assert_value_error(ctx, [f"cat {operator}\n{body}\ngit push # it's"])
+
+
+# @spec GUARD-CMD-028, GUARD-CMD-042
+def test_a_line_that_is_not_the_delimiter_does_not_end_the_body_outside_quotes(ctx):
+    assert_allowed(ctx, [
+        "cat <<EOF\ndon't\n EOF\ndon't\nEOF\nls",
+        "cat <<EOF\ndon't\n\tEOF\ndon't\nEOF\nls",
+        "cat <<'EOF'\ndon't\nEO\\\nF\ndon't\nEOF\nls",
+    ])
+
+
+# @spec GUARD-CMD-043
+@pytest.mark.parametrize("command", [
+    # a delimiter that is not a plain word
+    "cat <<\nls",
+    "cat << ;\nls",
+    "cat <<#x\n#x",
+    "cat << #EOF\n#EOF",
+    "cat <<$X\n$X",
+    "cat <<'$X'\n$X",
+    "cat <<a`b`\nls",
+    "cat <<'a`b'\na`b",
+    "cat <<'a\\b'\na\\b",
+    "cat <<a\\\\b\na\\b",
+    "cat <<'a\nb'\na\nb",
+    # a body line that starts with the delimiter and holds a )
+    "cat <<EOF\nEOF)\nEOF",
+    "cat <<EOF\nEOF x)\nEOF",
+    "cat <<EOF\nEOF)\ngit status",  # no delimiter line follows
+    # opened after the << and still open where the body would start
+    "cat <<E `echo\n`\nE",
+    "cat <<E $(echo\n)\nE",
+    "cat <<E ${x\n}\nE",
+    "cat <<E $((1 +\n2))\nE",
+    "cat <<E $[1 +\n2]\nE",
+    "cat <<E <(echo\n)\nE",
+    "cat <<E; x=(\n)\nE",
+])
+def test_unreadable_heredoc_outside_double_quotes_raises(ctx, command):
+    assert_value_error(ctx, [command])
+
+
+# @spec GUARD-CMD-043
+def test_readable_heredoc_outside_double_quotes_is_allowed(ctx):
+    assert_allowed(ctx, [
+        "cat <<'E)'\nE)x\nE)\nls",
+        "cat <<E `echo x` $(date) ${y}\nbody\nE",  # closed before the body starts
+        "cat <<E; (\nbody\nE\n)",  # a plain (...) may stay open
+        "x=$(cat <<E\nbody\nE\n)",  # opened before the <<
+    ])
+
+
+def nested_shell(command, times):
+    for _ in range(times):
+        command = f"bash -c {shlex.quote(command)}"
+    return command
+
+
+# @spec GUARD-CMD-010, GUARD-CMD-046
+def test_five_nested_shells_are_checked_and_a_sixth_raises(ctx):
+    assert_blocked(ctx, [nested_shell("git push", 5)])
+    assert_allowed(ctx, [nested_shell("ls", 5)])
+    assert_value_error(ctx, [nested_shell("git push", 6), nested_shell("ls", 6), nested_shell("ls", 7),
+                             f"echo $({nested_shell('ls', 6)})"])
+
+
+# @spec GUARD-CMD-045, GUARD-CMD-046
+def test_sixth_nested_string_already_checked_raises_nothing(ctx):
+    assert_allowed(ctx, ["bash -c ls; " + nested_shell("ls", 6)])
+
+
+# @spec GUARD-CMD-045
+@pytest.mark.parametrize("command", [
+    "bash -c 'ls marker'; sh -c 'ls marker'; zsh -c 'ls marker'",
+    "echo $(bash -c 'ls marker')",  # as written and inside the expansion
+    "bash -c 'ls marker' $(date)",  # as written and around the expansion
+    "bash -c \"bash -c 'ls marker'\"; bash -c 'ls marker'",
+])
+def test_each_command_string_is_checked_once_per_call(ctx, monkeypatch, command):
+    seen = []
+    scan = ctx.guard._scan
+    monkeypatch.setattr(ctx.guard, "_scan", lambda text: seen.append(text) or scan(text))
+    assert_allowed(ctx, [command])
+    assert seen.count("ls marker") == 1, seen
+    assert_allowed(ctx, [command])  # the next call checks it again
+    assert seen.count("ls marker") == 2, seen
+
+
+# @spec GUARD-CMD-045
+def test_checked_strings_are_not_remembered_across_calls(ctx):
+    assert_allowed(ctx, ["bash -c 'git push'"], agent="forge-publisher")
+    assert_blocked(ctx, ["bash -c 'git push'"])
+
+
+def wrapped(opener, inner, closer, times):
+    return opener * times + inner + closer * times
+
+
+# @spec GUARD-CMD-044
+@pytest.mark.parametrize("build, limit", [
+    (lambda n: wrapped("( ", "ls", " )", n), 20),
+    (lambda n: "echo " + wrapped("$(echo ", "a", ")", n), 20),
+    (lambda n: "echo " + wrapped("${x:-", "a", "}", n), 20),
+    (lambda n: "echo " + wrapped("$[ ", "1", " ]", n), 20),
+    (lambda n: "echo " + wrapped("@(", "a", ")", n), 20),
+    (lambda n: "cat " + wrapped("<(cat ", "a", ")", n), 20),
+    (lambda n: "echo " + wrapped('"$(echo ', "a", ')"', n), 10),  # a quote and a bracket each
+    (lambda n: wrapped("( ", "echo `ls`", " )", n), 19),
+    (lambda n: wrapped("( ", "(( 1 ))", " )", n), 18),
+    (lambda n: wrapped("( ", "echo $((1))", " )", n), 18),
+], ids=["paren", "substitution", "parameter", "bracket", "pattern", "process", "quoted", "backquote",
+        "double-paren", "arithmetic"])
+def test_more_than_twenty_open_constructs_raise(ctx, build, limit):
+    assert_allowed(ctx, [build(limit)])
+    assert_value_error(ctx, [build(limit + 1)])
+
+
+# @spec GUARD-CMD-044
+def test_literal_and_closed_brackets_do_not_count_toward_the_limit(ctx):
+    brackets = "(" * 30
+    assert_allowed(ctx, [
+        f"echo '{brackets}'",
+        f'echo "{brackets}"',
+        "echo " + "\\(" * 30,
+        f"ls # {brackets}",
+        f"x=\"$(cat <<'E'\n{brackets}\nE\n)\"",
+        "( ls ); " * 30,
+    ])
+
+
+# @spec GUARD-CMD-037
+def test_hash_after_a_plain_paren_following_a_bracketed_case_raises(ctx):
+    assert_value_error(ctx, [
+        "(echo $(case x in x) echo;; esac)#b; git push)",
+        "(echo $(cat <<E\n1) first\nE\n)#b; git push)",
+        "x=$(case x in x) ls;; esac); (ls)# note",
+    ])
+    assert_allowed(ctx, [
+        "x=$(case x in x) ls;; esac); (ls) # git push",  # a space: a comment
+        "(ls)# ; git push",  # no earlier bracket
+        "(echo $(ls))# ; git push",  # no case in the closed bracket
+        "(echo case); (a)# ; git push",  # a plain (...) does not count
+    ])
