@@ -94,7 +94,7 @@ You watch every **check** on `HEAD` and return one verdict. A check is an Action
 Both waits are **one** shell command each, run with a 600000 ms timeout. Both read the pull request on every poll and end once the one that counts is merged or closed: judge the checks as they stand. The state read on the last poll decides whether it is open, merged, or closed.
 
 1. **For checks to appear**, up to 5 minutes, until `HEAD` has a check and no known check is missing. Still no check at all: return `CI_NONE`. A known check still missing while others are there does not hold the verdict back: go on, and if it is still missing when you judge, name it in your summary.
-2. **For checks to finish**, in rounds, each numbered in its first line so no two are identical. Run the next round while a run is not `completed` or an external check is `pending`, unless a run is `waiting`.
+2. **For checks to finish**, in rounds, each numbered in its first line so no two are identical. Run the next round while a run is not `completed` or an external check is `pending`, unless a run is `waiting` or `action_required`.
 
 With the pull request open, or none, give no `CI_GREEN`, `CI_FAILED`, or `ERROR` verdict on the checks before the wait for them to appear has ended, even when every check already there has finished.
 
@@ -139,7 +139,7 @@ Pull request merged or closed:
 
 Return `CI_FAILED` with `escalation.details` naming each file and a one-line cause per failed check.
 
-<!-- @spec SPOKE-SCOUT-RERUN-001 -->
+<!-- @spec SPOKE-SCOUT-RERUN-001, SPOKE-SCOUT-RERUN-002 -->
 ## 12. Mode `CI_RERUN`
 
-Re-run the failed jobs of every Actions run for `HEAD` whose latest attempt failed (section 11), then watch exactly as `CI_WATCH` does (sections 9–11). An external check cannot be re-run: one that failed still counts as failed.
+Re-run the failed jobs of every Actions run for `HEAD` whose latest attempt failed (section 11), then watch exactly as `CI_WATCH` does (sections 9–11). An external check cannot be re-run: one that failed still counts as failed until its own service reports a new result.

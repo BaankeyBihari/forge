@@ -89,7 +89,7 @@ The expected check names are in `<scratchpad>/expected-checks.txt`, one per line
   ```
 
 <!-- @spec GH-CI-003 -->
-- **Wait for checks to finish, in rounds**: one shell command per round, run with a 600000 ms timeout, polling every 30 seconds for up to 9 minutes. It stops early when no run or external check is unfinished, a run is `waiting`, or the pull request is merged or closed. Number the rounds `1`, `2`, ... in the first line, so no two rounds are identical. A `gh` failure ends it at once, non-zero.
+- **Wait for checks to finish, in rounds**: one shell command per round, run with a 600000 ms timeout, polling every 30 seconds for up to 9 minutes. It stops early when no run or external check is unfinished, a run is `waiting` or concluded `action_required`, or the pull request is merged or closed. Number the rounds `1`, `2`, ... in the first line, so no two rounds are identical. A `gh` failure ends it at once, non-zero.
 
   ```bash
   : forge-scout round <n>
@@ -99,7 +99,7 @@ The expected check names are in `<scratchpad>/expected-checks.txt`, one per line
     stop_forge && { echo STOP_FORGE; exit 0; }
     read_ci || exit 1
     case $pr in *MERGED|*CLOSED) break ;; esac
-    printf '%s\n' "$runs" | grep -q '^waiting ' && break
+    printf '%s\n' "$runs" | grep -Eq '^waiting |"conclusion":"action_required"' && break
     left=$(printf '%s\n' "$runs" | grep . | grep -v '^completed '; printf '%s\n' "$checks" | grep '^external pending')
     [ -z "$left" ] && break
     [ "$(date +%s)" -ge "$end" ] && break
