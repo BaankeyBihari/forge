@@ -142,7 +142,7 @@ It returns `{"status": "OK", "kind": ..., "files": {"title": PATH, "body": PATH,
 
 Compares what GitHub holds with the approved draft. It belongs to `send`: in a dispatch of any other mode, or when the first `context_refs` entry holds no draft, it returns `NO_DRAFT` with a `detail`. The script runs no `gh`; `--live` names a file the reporter saved a `forge-github-gh` read to.
 
-**The live file** holds one or more JSON values. Each is an item (an object), a list of items nested to any depth, or the object `{"comments", "reviews"}`, whose `reviews` are the items. An item's URL is its `html_url`, or its `url` when it has no `html_url`; a missing or `null` title or body reads as empty text. A file that is not such JSON returns `LIVE_INVALID` with a `detail`.
+**The live file** holds zero or more JSON values, one after another; an empty file, which a search that finds nothing can leave, holds no items. Each is an item (an object), a list of items nested to any depth, or the object `{"comments", "reviews"}`, whose `reviews` are the items. An item's URL is its `html_url`, or its `url` when it has no `html_url`; a missing or `null` title or body reads as empty text. A file that is not such JSON returns `LIVE_INVALID` with a `detail`.
 
 **Equal** means equal after each `\r\n` in both texts is read as `\n` and the whitespace at the end of each is removed. Title and body are both compared, or the body alone for `pr_review` and `issue_comment`, which have no title.
 
