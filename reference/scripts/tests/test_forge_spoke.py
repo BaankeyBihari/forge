@@ -1488,3 +1488,240 @@ def test_stage_is_invalid_for_a_strict_dispatch_without_notes_or_user_notes(ws, 
     out = ws.commit("Revise stage 1\n", "--stage", "LID-S1")
     assert out["status"] == status
     assert (head(ws.repo) == before) == (status == "STAGE_INVALID")
+
+
+# ------------------------------------------------------------------ subcommands and failures of draft-files and compare-sent
+
+
+# @spec SPOKE-PROTO-CLI-001
+@pytest.mark.skip(reason="skeleton")
+def test_draft_files_and_compare_sent_print_one_json_object_and_exit_zero():
+    pass
+
+
+# @spec SPOKE-PROTO-CLI-004
+@pytest.mark.skip(reason="skeleton")
+def test_draft_files_and_compare_sent_without_the_outstanding_dispatch_change_nothing():
+    pass
+
+
+# @spec SPOKE-PROTO-CLI-007
+@pytest.mark.skip(reason="skeleton")
+def test_unreadable_live_file_or_unwritable_output_exits_2():
+    pass
+
+
+# ------------------------------------------------------------------ invocation: notes and user notes as files
+
+
+# @spec SPOKE-PROTO-INV-001
+@pytest.mark.skip(reason="skeleton")
+def test_invocation_returns_invoke_changed_only_in_notes_and_user_notes():
+    pass
+
+
+# @spec SPOKE-PROTO-INV-002
+@pytest.mark.skip(reason="skeleton")
+def test_invocation_writes_only_the_note_files_and_deletes_none():
+    pass
+
+
+# @spec SPOKE-PROTO-INV-003
+@pytest.mark.skip(reason="skeleton")
+def test_invocation_writes_notes_exactly_to_the_notes_file():
+    pass
+
+
+# @spec SPOKE-PROTO-INV-004
+@pytest.mark.skip(reason="skeleton")
+def test_invocation_writes_each_user_note_exactly_to_its_own_file():
+    pass
+
+
+# @spec SPOKE-PROTO-INV-005
+@pytest.mark.skip(reason="skeleton")
+def test_invocation_returns_notes_as_a_path_or_null():
+    pass
+
+
+# @spec SPOKE-PROTO-INV-006
+@pytest.mark.skip(reason="skeleton")
+def test_invocation_returns_user_notes_as_paths_without_text():
+    pass
+
+
+# @spec SPOKE-PROTO-INV-007
+@pytest.mark.skip(reason="skeleton")
+def test_invocation_returns_only_the_listed_state_fields():
+    pass
+
+
+# ------------------------------------------------------------------ finish: REPORT_SENT needs a matching comparison
+
+
+# @spec SPOKE-PROTO-FIN-023
+@pytest.mark.skip(reason="skeleton")
+def test_report_sent_without_a_matching_comparison_of_this_dispatch_is_a_problem():
+    pass
+
+
+# ------------------------------------------------------------------ draft-files
+
+
+# @spec SPOKE-PROTO-FILES-001
+@pytest.mark.skip(reason="skeleton")
+def test_drafted_report_is_the_report_of_the_first_context_ref_envelope():
+    pass
+
+
+# @spec SPOKE-PROTO-FILES-002
+@pytest.mark.skip(reason="skeleton")
+def test_draft_files_without_a_drafted_report_returns_no_draft_and_writes_nothing():
+    pass
+
+
+# @spec SPOKE-PROTO-FILES-003
+@pytest.mark.skip(reason="skeleton")
+def test_draft_files_writes_the_title_exactly():
+    pass
+
+
+# @spec SPOKE-PROTO-FILES-004
+@pytest.mark.skip(reason="skeleton")
+def test_draft_files_writes_the_body_exactly():
+    pass
+
+
+# @spec SPOKE-PROTO-FILES-005
+@pytest.mark.skip(reason="skeleton")
+def test_draft_files_writes_the_review_payload_unchanged():
+    pass
+
+
+# @spec SPOKE-PROTO-FILES-006
+@pytest.mark.skip(reason="skeleton")
+def test_draft_files_returns_kind_file_paths_and_the_kind_fields():
+    pass
+
+
+# @spec SPOKE-PROTO-FILES-007
+@pytest.mark.skip(reason="skeleton")
+def test_draft_files_does_not_print_title_body_or_comments():
+    pass
+
+
+# @spec SPOKE-PROTO-FILES-008
+@pytest.mark.skip(reason="skeleton")
+def test_draft_files_returns_the_comparison_record_of_any_dispatch_or_null():
+    pass
+
+
+# @spec SPOKE-PROTO-FILES-009
+@pytest.mark.skip(reason="skeleton")
+def test_draft_files_changes_no_other_file_and_deletes_none():
+    pass
+
+
+# ------------------------------------------------------------------ compare-sent
+
+
+# @spec SPOKE-PROTO-SENT-001
+@pytest.mark.skip(reason="skeleton")
+def test_compare_sent_outside_send_mode_or_without_a_draft_returns_no_draft():
+    pass
+
+
+# @spec SPOKE-PROTO-SENT-002
+@pytest.mark.skip(reason="skeleton")
+def test_compare_sent_reads_live_items_from_values_nested_lists_and_reviews():
+    pass
+
+
+# @spec SPOKE-PROTO-SENT-003
+@pytest.mark.skip(reason="skeleton")
+def test_unparsable_live_file_returns_live_invalid():
+    pass
+
+
+# @spec SPOKE-PROTO-SENT-004
+@pytest.mark.skip(reason="skeleton")
+def test_live_item_url_prefers_html_url_and_missing_title_or_body_is_empty():
+    pass
+
+
+# @spec SPOKE-PROTO-SENT-005
+@pytest.mark.skip(reason="skeleton")
+def test_texts_are_equal_apart_from_crlf_and_trailing_whitespace():
+    pass
+
+
+# @spec SPOKE-PROTO-SENT-006
+@pytest.mark.skip(reason="skeleton")
+def test_url_option_selects_the_live_item_with_that_url():
+    pass
+
+
+# @spec SPOKE-PROTO-SENT-007
+@pytest.mark.skip(reason="skeleton")
+def test_pr_create_compares_the_first_live_item():
+    pass
+
+
+# @spec SPOKE-PROTO-SENT-008
+@pytest.mark.skip(reason="skeleton")
+def test_pr_update_compares_the_first_item_with_equal_title_and_body():
+    pass
+
+
+# @spec SPOKE-PROTO-SENT-009
+@pytest.mark.skip(reason="skeleton")
+def test_pr_review_compares_the_last_review_by_the_author_on_the_commit_with_the_body():
+    pass
+
+
+# @spec SPOKE-PROTO-SENT-010
+@pytest.mark.skip(reason="skeleton")
+def test_pr_review_without_url_or_author_exits_2():
+    pass
+
+
+# @spec SPOKE-PROTO-SENT-011
+@pytest.mark.skip(reason="skeleton")
+def test_issue_create_compares_the_highest_numbered_issue_with_the_body():
+    pass
+
+
+# @spec SPOKE-PROTO-SENT-012
+@pytest.mark.skip(reason="skeleton")
+def test_issue_comment_compares_the_last_comment_with_the_body():
+    pass
+
+
+# @spec SPOKE-PROTO-SENT-013
+@pytest.mark.skip(reason="skeleton")
+def test_compare_sent_returns_match_or_differs_with_the_parts_of_the_kind():
+    pass
+
+
+# @spec SPOKE-PROTO-SENT-014
+@pytest.mark.skip(reason="skeleton")
+def test_compare_sent_writes_and_replaces_the_comparison_record():
+    pass
+
+
+# @spec SPOKE-PROTO-SENT-015
+@pytest.mark.skip(reason="skeleton")
+def test_no_qualifying_live_item_returns_not_found():
+    pass
+
+
+# @spec SPOKE-PROTO-SENT-016
+@pytest.mark.skip(reason="skeleton")
+def test_compare_sent_changes_no_file_but_the_comparison_record():
+    pass
+
+
+# @spec SPOKE-PROTO-SENT-017
+@pytest.mark.skip(reason="skeleton")
+def test_compare_sent_answers_with_the_first_failure_that_applies():
+    pass
