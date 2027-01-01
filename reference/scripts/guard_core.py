@@ -41,6 +41,7 @@ PIECE = re.compile(r"(&>>\||&>>|&>\||&>|>>\||>>&|>>|>&\||>&|>\||<<<|<<|<>|<&|<(?
 # `2>` and `{fd}>`: the descriptor belongs to the redirect when it is its whole word.
 DESCRIPTOR = re.compile(r"(?:^|(?<=[\s;&|()<>]))(?<!\\[ \t])(?:\d+|\{[A-Za-z_]\w*\})(?=[<>])")
 WORD_END = " \t\n;&|()<>"  # ends a word, for finding `[[`, `]]`, and pattern operators
+SPECIAL = set(WORD_END) | set("\\#'\"`{}[]$=?*+@!")  # any other character only goes on a word
 # The escapes of $'...' that bash and zsh read alike.
 ESCAPE = re.compile(r"""\\(?:([abeEfnrtv\\'"?])|([0-7]{1,3})|x([0-9A-Fa-f]{1,2})|u([0-9A-Fa-f]{1,4})"""
                     r"""|U([0-9A-Fa-f]{1,8}))""")
@@ -57,6 +58,8 @@ GH_NEVER = {("issue", a) for a in ("edit", "close", "reopen", "delete", "transfe
     {("label", a) for a in ("create", "edit", "delete", "clone")}
 GH_NEW = {"issue", "pr", "repo"}
 FINGERPRINT_TTL = 24 * 3600
+MAX_OPEN = 20  # quotes and brackets open at once
+MAX_SHELLS = 5  # command strings checked inside one another
 # @spec GUARD-TRK-004, GUARD-TRK-005, GUARD-TRK-006
 TRACKER_INDEX = "trackers.json"
 
@@ -233,7 +236,7 @@ def _delimiter(command, j):
 
 
 def _body_end(command, i, delimiter, strip_tabs, quoted):
-    """Index of the newline, or end of command, that ends the delimiter line of the body at i."""
+    """Index of the newline, or end of command, that ends the delimiter line of the body at i; None without one."""
     while i < len(command):
         line, end = "", i - 1
         while True:  # one line; an unquoted delimiter joins continued lines first
@@ -251,7 +254,7 @@ def _body_end(command, i, delimiter, strip_tabs, quoted):
         if line.startswith(delimiter) and ")" in line[len(delimiter):]:
             raise ValueError("here-document body line starts with the delimiter and holds a )")
         i = end + 1
-    raise ValueError("here-document has no delimiter line")
+    return None
 
 
 def _unescape(match):
@@ -264,23 +267,25 @@ def _unescape(match):
     return chr(code) if code <= sys.maxunicode else match[0]
 
 
-def _scan(command):
+def _scan(command, follow=True):
     """(command for shlex, spans of the unquoted expansions).
 
     For shlex, continued lines are joined, comments and descriptors dropped, quoted punctuation
-    hidden, and $'...' and $"..." strings read. A span (start, body, end) marks an outermost
-    `$(...)`, `${...}`, or process substitution outside double quotes.
+    hidden, and $'...' and $"..." strings read. A span (start, body, end, follow) marks an outermost
+    `$(...)`, `${...}`, or process substitution outside double quotes; its follow says whether
+    here-documents outside double quotes are followed inside it.
 
     One pass that tracks quotes and open brackets. Every decision about an opener looks back at
     `prev`, never ahead, so a continued line cannot split a two-character opener such as `$(`.
-    A here-document inside a quoted `$(...)` has its body passed over as text.
+    A here-document inside a quoted `$(...)` has its body passed over as text. Outside double quotes
+    the body is read as commands, and what it opens must close by the end of its delimiter line.
     """
     out, spans = [], []
     # open constructs as [closer, kind, pending here-documents, body start, expansion start or
     # None]; kind is the closer for quotes, ${ and $[, else "sub" $(,
     # "paren" (, "proc" <( >( =(, "arith" ((, or "ext" @( and every other ( of a pattern
     stack = []
-    # last unquoted, unescaped character; "w" inside a word; "" at the start; "))" after a `)`
+    # last unquoted, unescaped character; "w" inside a word; "" at the start; ")" after a plain (...); "))" after a `)`
     # that closes nothing
     prev = ""
     unsure = False  # a bracket other than a plain (...) that may have closed early was popped
@@ -289,11 +294,30 @@ def _scan(command):
     cond_depth = 0  # open brackets at the [[
     operator = False  # the next word is a pattern
     pattern = None  # (open brackets at its start, its start)
+    heres = []  # here-documents outside double quotes whose bodies have not started: (<<, delimiter)
+    bodies = []  # (start, end) of their bodies still being read
+    body_until = 0  # where the last of those bodies ends
+    buried = set()  # body starts of the brackets opened inside one
     i, n = 0, len(command)
+
+    def check_open():
+        if len(stack) > MAX_OPEN:
+            raise ValueError("too many quotes and brackets open at once")
+        while bodies and i >= bodies[0][1]:
+            start, end = bodies.pop(0)
+            # past the end: a single-quoted string ran out of the body
+            if i > end or any(f[3] > start for f in stack):
+                raise ValueError("a quote or bracket in a here-document body is still open at its end")
+
     while i < n:
+        check_open()
         prev_at, at = at, i
         c = command[i]
         i += 1
+        if c not in SPECIAL and not operator:  # the short way through most of a long command
+            out.append(c)
+            prev = "w"
+            continue
         quoted = any(f[0] == '"' for f in stack)
         # inside double quotes, not counting ${ and $[ within them
         in_dq = next((f[0] for f in reversed(stack) if f[0] not in "}]"), None) == '"'
@@ -339,7 +363,7 @@ def _scan(command):
             # in a quoted $( only what is open inside it keeps a comment; one with no newline stays
             inside = stack if qsub is None else stack[qsub:]
             if all(f[1] in ("sub", "paren", "proc") for f in inside):
-                if prev == "))" and unsure:
+                if prev in (")", "))") and unsure:
                     raise ValueError("cannot tell whether a # after this ) starts a comment")
                 if qsub is None or (end >= 0 and all(f[0] != "`" for f in stack)):
                     i = n if end < 0 else end
@@ -388,6 +412,8 @@ def _scan(command):
             start = (at if prev == "=" else prev_at) if opener and not quoted else None
             if prev == "(":  # (( reads as arithmetic, both parentheses
                 kind = stack[-1][1] = "arith"
+            if at < body_until:
+                buried.add(i)
             stack.append([")", kind, [], i, start])
             after = "("
         elif c == "{" and prev == "$":
@@ -399,7 +425,9 @@ def _scan(command):
             if pending:
                 raise ValueError("$( closes before its here-document body starts")
             if start is not None:
-                spans.append((start, body_at, i))
+                inside = follow and body_at not in buried \
+                    and all(k in ("sub", "paren", "proc") for k in [kind, *(f[1] for f in stack)])
+                spans.append((start, body_at, i, inside))
             if kind == "paren":
                 after = ")"
             elif c == ")" and any(t in command[body_at:at].replace("\\\n", "") for t in ("case", "<<", "#")):
@@ -419,6 +447,8 @@ def _scan(command):
                 # in arithmetic << is a shift, and in ${ } it is plain text
                 if qsub is not None and not {f[1] for f in stack[qsub:]} & {"}", "]", "arith"}:
                     stack[qsub][2].append(_delimiter(command, i))
+                elif follow and not quoted and at >= body_until and all(f[1] in ("sub", "paren", "proc") for f in stack):
+                    heres.append((at, _delimiter(command, i)))
                 if not quoted and command[j:j + 1] == "-":
                     i = j + 1  # <<- is one operator; shlex would give its - to the next word
         elif c in " \t\n;&|<>=?*+@!":
@@ -428,17 +458,32 @@ def _scan(command):
         else:
             out.append(" ; " if c == "\n" else c)
         prev = after
+        if c == "\n" and not in_dq and heres:  # the bodies outside double quotes start here
+            start = i
+            for opened, here in heres:
+                if any(f[3] > opened and f[1] != "paren" for f in stack):
+                    raise ValueError("cannot tell where a here-document body starts")
+                end = _body_end(command, start, *here)
+                if end is None:
+                    body_until = n
+                    break
+                bodies.append((start, end))
+                body_until, start = end, end + 1
+            heres.clear()
         # the newline that starts the bodies: unquoted, and in the substitution that holds the <<
         if c == "\n" and not in_dq and qsub is not None and stack[qsub][2] \
                 and all(f[1] != "sub" for f in stack[qsub + 1:]):
             start = i
             for here in stack[qsub][2]:
                 end = _body_end(command, start, *here)
+                if end is None:
+                    raise ValueError("here-document has no delimiter line")
                 start = end + 1
             body = command[i:end].translate(HIDE)
             out.append(body.replace("\\", "\\\\").replace('"', '\\"'))
             stack[qsub][2].clear()
             i, prev = end, "w"
+    check_open()
     if any(f[2] for f in stack):
         raise ValueError("here-document has no delimiter line")
     outermost = []
@@ -470,18 +515,19 @@ def split_parts(scanned):
     return parts
 
 
-def _readings(command):
+def _readings(command, follow=True):
     """Parts of command as written and, with unquoted expansions, around and inside them."""
-    scanned, spans = _scan(command)
+    scan = _scan if follow else lambda text: _scan(text, False)
+    scanned, spans = scan(command)
     yield from split_parts(scanned)
     if not spans:
         return
     outer, end = "", 0
-    for start, _, stop in spans:
+    for start, _, stop, _ in spans:
         outer, end = outer + command[end:start] + "...", stop
-    yield from split_parts(_scan(outer + command[end:])[0])
-    for _, body, stop in spans:
-        yield from _readings(command[body:stop - 1])
+    yield from split_parts(scan(outer + command[end:])[0])
+    for _, body, stop, inside in spans:
+        yield from _readings(command[body:stop - 1], inside)
 
 
 def _strip_prefixes(words):
@@ -585,12 +631,12 @@ def _load_index():
         raise ValueError(f"tracker index {path} is missing or invalid ({type(e).__name__})") from e
 
 
-def _check_words(agent, words, depth=0, writes=()):
+def _check_words(agent, words, depth, writes, seen):
     words = _strip_prefixes(words)
     if not words:
         return None
     name = os.path.basename(words[0])
-    if name in ("sh", "bash", "zsh") and depth < 5:
+    if name in ("sh", "bash", "zsh"):
         i = 1
         has_c = False
         while i < len(words) and words[i].startswith("-") and words[i] != "--":
@@ -598,7 +644,12 @@ def _check_words(agent, words, depth=0, writes=()):
                 has_c = True
             i += 1
         if has_c and i < len(words):
-            return check_command(agent, words[i], depth + 1, writes)
+            if words[i] in seen:
+                return None
+            if depth >= MAX_SHELLS:
+                raise ValueError("too many nested shell command strings")
+            seen.add(words[i])
+            return check_command(agent, words[i], depth + 1, writes, seen)
         return None
     original = words
     if name == "gh" and len(words) > 2 and words[1] in GH_NEW and words[2] == "new":
@@ -624,9 +675,11 @@ def _check_words(agent, words, depth=0, writes=()):
 # @spec GUARD-CMD-024, GUARD-CMD-025, GUARD-CMD-026, GUARD-CMD-027, GUARD-CMD-028, GUARD-CMD-029
 # @spec GUARD-CMD-030, GUARD-CMD-031, GUARD-CMD-032, GUARD-CMD-033, GUARD-CMD-034, GUARD-CMD-035
 # @spec GUARD-CMD-036, GUARD-CMD-037, GUARD-CMD-038, GUARD-CMD-039, GUARD-CMD-040, GUARD-CMD-041
-def check_command(agent, command, depth=0, writes=()):
+# @spec GUARD-CMD-042, GUARD-CMD-043, GUARD-CMD-044, GUARD-CMD-045, GUARD-CMD-046
+def check_command(agent, command, depth=0, writes=(), seen=None):
+    seen = set() if seen is None else seen  # command strings already checked in this call
     for words in _readings(command):
-        found = _check_words(agent, words, depth, writes)
+        found = _check_words(agent, words, depth, writes, seen)
         if found:
             return found
     return None
