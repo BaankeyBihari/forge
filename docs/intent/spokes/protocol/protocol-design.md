@@ -18,15 +18,31 @@ forge_spoke.py invocation --state PATH --dispatch ID
 forge_spoke.py commit     --state PATH --dispatch ID --message-file FILE [--stage STAGE]
 forge_spoke.py finish     --state PATH --dispatch ID
 forge_spoke.py scope      --state PATH
+forge_spoke.py draft-files  --state PATH --dispatch ID
+forge_spoke.py compare-sent --state PATH --dispatch ID --live FILE [--url URL] [--author LOGIN]
 ```
 
-Every command prints one JSON object with a `status` and exits `0`; a usage error exits `2` with the message on stderr. Every command except `scope` first checks that `lifecycle.dispatched.dispatch_id` equals `--dispatch`, and otherwise returns `NOT_DISPATCHED` and does nothing else: a spoke whose dispatch was replaced (a re-dispatch after a crash, a discarded envelope) stops before it changes anything.
+Every command prints one JSON object with a `status` and exits `0`; a usage error, a file argument that cannot be read, or an output file that cannot be written exits `2` with the message on stderr. Every command except `scope` first checks that `lifecycle.dispatched.dispatch_id` equals `--dispatch`, and otherwise returns `NOT_DISPATCHED` and does nothing else: a spoke whose dispatch was replaced (a re-dispatch after a crash, a discarded envelope) stops before it changes anything.
 
 A missing or unparsable `state.json` returns `STATE_INVALID` with a `detail`. Git commands run in `identity.worktree_path`.
 
 ### `invocation`
 
-Returns `{"status": "OK", "invoke": <lifecycle.invoke>, "phase": <lifecycle.current_phase>, "state": <the whole state.json>}`. The spoke reads its mode, stage, scope, context files, notes, and the user's requests (`user_notes`) from `invoke`, and identity, anchors, scope manifest, approvals, and council decisions from `state`.
+Long command output can reach an agent shortened (HLD, *Text travels in files*), so `invocation` writes the notes and the user's requests to files and prints where they are:
+
+| Text | File, in `envelopes/` beside `state.json` |
+|---|---|
+| `lifecycle.invoke.notes`, when not `null` | `<dispatch_id>.notes.md` |
+| `text` of the n-th entry of `lifecycle.invoke.user_notes`, counting from 1 | `<dispatch_id>.user-note-<n>.md` |
+
+Each file holds exactly the text, in UTF-8, with nothing added. Running `invocation` again writes the same files with the same content.
+
+It returns `{"status": "OK", "invoke": ..., "phase": <lifecycle.current_phase>, "state": ...}`:
+
+- `invoke` is `lifecycle.invoke` with `notes` replaced by the absolute path of its file, or `null`, and each `user_notes` entry as `{awaiting, phase, path}`, with `path` the absolute path of its file in place of `text`. Mode, stage, scope, and context files are unchanged.
+- `state` holds the parts of `state.json` the role skills use: `identity`, `config`, `anchors`, `scope_manifest`, `approvals`, `council_decisions`, and `lifecycle` with only `spec_work` and `after_reconcile`, each `null` when state has no such field. The rest of `state.json` is left out because several of its fields (`lifecycle.invoke`, `lifecycle.user_notes`, `lifecycle.repair_queue`, `blockers`) repeat the text of notes.
+
+`state.json` keeps the full text, and every other command reads it from there.
 
 ### `commit`
 
@@ -84,7 +100,7 @@ It then checks the envelope, collecting every problem:
 | `PUBLISHED`, `MERGE_READY`, `MERGE_BLOCKED`, `PUBLISH_REFUSED` | `publish_target` equal to `invoke.mode` |
 | `PR_REVIEW_READY` | `review` (reviewer design) |
 | `REPORT_DRAFTED` | `report` (reporter design) |
-| `REPORT_SENT` | `report.url`, a non-empty string |
+| `REPORT_SENT` | `report.url`, a non-empty string, and a comparison record for the draft in `context_refs` (*`compare-sent`*) made by this dispatch, with `match` `true` and the same `url` |
 
 | Status | When |
 |---|---|
@@ -108,11 +124,57 @@ Facts for the verifier's scope judgment, from `scope_manifest.assigned` and git:
 
 `files` are the paths at `HEAD` matching the pattern, with their gates path class. `commits` are the first-parent commits in `plan_base_sha..HEAD` that touched a matching path, oldest first, with `kind` `human` or `forge` and the `Forge-Agent` value. `completed` and `remaining` repeat the current `scope_manifest`. While `plan_base_sha` is `null`, `commits` is empty.
 
+### `draft-files`
+
+Writes the text of a drafted report to files, so that no agent retypes what the user approved. The draft is the `report` of the envelope named by the first `invoke.context_refs` entry. When that file is not a `REPORT_DRAFTED` envelope with a well-formed `report` (the check `finish` makes), the command returns `NO_DRAFT` with a `detail` and writes nothing. It serves both the dispatch that sends the draft and one that revises it.
+
+| File, in `envelopes/` beside `state.json` | Content | Written for |
+|---|---|---|
+| `<dispatch_id>.title.txt` | `report.title` | `pr_create`, `pr_update`, `issue_create` |
+| `<dispatch_id>.body.md` | `report.body` | Every kind |
+| `<dispatch_id>.review.json` | `{"commit_id", "event", "body", "comments"}` from `report` | `pr_review` |
+
+Title and body files hold exactly the text, in UTF-8, with nothing added. The guard lets no agent change these files with a write tool (guard design, *Write targets*).
+
+It returns `{"status": "OK", "kind": ..., "files": {"title": PATH, "body": PATH, "review": PATH}, "compared": ...}` with only the files it wrote, plus the report's `number`, `base`, `head`, `commit_id`, `event`, and `issue` where the kind has them. It never prints a title, a body, or a review comment. `compared` is `{url, match}` from the draft's comparison record, or `null` when there is none.
+
+### `compare-sent`
+
+Compares what GitHub holds with the approved draft. It belongs to `send`: in a dispatch of any other mode, or when the first `context_refs` entry holds no draft, it returns `NO_DRAFT` with a `detail`. The script runs no `gh`; `--live` names a file the reporter saved a `forge-github-gh` read to.
+
+**The live file** holds zero or more JSON values, one after another; an empty file, which a search that finds nothing can leave, holds no items. Each is an item (an object), a list of items nested to any depth, or the object `{"comments", "reviews"}`, whose `reviews` are the items. An item's URL is its `html_url`, or its `url` when it has no `html_url`; a missing or `null` title or body reads as empty text. A file that is not such JSON returns `LIVE_INVALID` with a `detail`.
+
+**Equal** means equal after each `\r\n` in both texts is read as `\n` and the whitespace at the end of each is removed. Title and body are both compared, or the body alone for `pr_review` and `issue_comment`, which have no title.
+
+**With `--url`**, the command compares the item with that URL. **Without it**, it looks for an earlier send of the draft among the items:
+
+| `kind` | The earlier send is |
+|---|---|
+| `pr_create` | The first item, whatever its text: an open pull request from the branch means there is none to create |
+| `pr_update` | The item, when its title and body both equal the draft's; any difference means the update has not been sent |
+| `pr_review` | The last item whose `user.login` is `--author`, whose `commit_id` is the draft's, and whose body equals the draft's; leaving out `--author` in this search is a usage error |
+| `issue_create` | Of the items whose body equals the draft's, the one with the highest `number` |
+| `issue_comment` | The last item whose body equals the draft's |
+
+GitHub lists comments and reviews oldest first, so the last one is the newest.
+
+| Status | When |
+|---|---|
+| `MATCH` | The item equals the draft; `url` is its URL |
+| `DIFFERS` | The item differs; `url` is its URL and `parts` lists `title`, `body`, or both |
+| `NOT_FOUND` | No item has the given URL, or there is no earlier send |
+
+**The comparison record.** `MATCH` and `DIFFERS` write `{"dispatch_id", "url", "match", "parts"}` to `envelopes/<draft's dispatch_id>.compared.json`, replacing an earlier record; the other statuses leave it as it is. `finish` reads it before it accepts `REPORT_SENT`. It is named after the draft, not the dispatch that compared, because a `send` that stopped on a difference runs again under a new dispatch ID: the retry finds the record through `draft-files` and does not send a second time. A revised draft is a new envelope and starts without a record.
+
+A live file that reached the disk shortened differs from the draft or is not valid JSON, so it can stop a report but never pass one.
+
 ## The `forge-spoke` Skill
 
 Preloaded into every spoke, it carries the procedure of the spokes design's *A Dispatch, End to End*, in that order, and these rules:
 
 - Read the invocation with `invocation` before anything else; on `NOT_DISPATCHED`, end the turn saying the dispatch was replaced.
+- Read each file named by `invoke.notes` and `invoke.user_notes` whole, in parts when it is long, before changing anything. Where a skill speaks of `notes` or of a request's text, it means the content of these files.
+- Get the full text of anything that arrives shortened, or return `ERROR` (spokes design, *Text that arrives shortened*).
 - Carry out the user's requests in `user_notes` that fall to the role, and account for each in the summary (spokes design, *The user's requests*).
 - Commit only through `commit`, staging with `git add` first. Never pass trailers by hand.
 - Write the envelope's judgment fields with the file-write tool, then run `finish` until `FINISHED`.
@@ -130,6 +192,11 @@ Preloaded into every spoke, it carries the procedure of the spokes design's *A D
 | Stale dispatches | Every dispatch-scoped command refuses a dispatch ID that is not outstanding | Let the router reject the envelope later | A replaced spoke would otherwise commit work the new dispatch duplicates. |
 | Scope facts | `scope` reports files and commits per pattern; the verifier judges | The script decides completeness | Whether a human commit finished a pattern or only started it is judgment; which commits touched it is a fact. |
 | Stage labels in `strict` | `--stage` allowed when the spec-writer dispatch carries `notes` or `user_notes` | Every commit takes the phase's stage | A revision or a request can change work from an earlier stage; labelling it with the current stage mislabels that commit's stage. |
+| Notes in the invocation | Files beside the envelope, named after the dispatch; the output carries paths and only the parts of state the role skills use | Notes printed in the output; the whole of `state.json` printed beside the paths | Printed text can be shortened without the agent noticing. State repeats the notes in several fields, so printing it whole would bring the text back and make the output long enough to be shortened itself. |
+| Who runs `gh` for a comparison | The reporter saves the read to a file; the script compares | The script reads GitHub itself | Every `gh` call stays an operation of `forge-github-gh` that the guard sees, and the script needs no network to be tested. |
+| Proof that a report was sent as approved | `finish` requires a matching comparison record made by the same dispatch | The reporter's word in its envelope | An agent can claim a check it did not make. |
+| Record of a comparison | One file per draft | One file per dispatch; a field in `state.json` | A retried `send` has a new dispatch ID and must see the earlier difference. `state.json` has one writer, the router. |
+| Review comments in the comparison | Only the review's body is compared | Each inline comment too | The payload file carries the comments, so no agent retypes them, and GitHub returns them from a separate read. |
 
 ## References
 

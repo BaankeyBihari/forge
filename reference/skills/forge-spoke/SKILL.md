@@ -18,19 +18,25 @@ Before anything else, run:
 python3 <this skill's directory>/scripts/forge_spoke.py invocation --state <state_path> --dispatch <dispatch_id>
 ```
 
-- `OK`: `invoke` is your invocation envelope (`agent`, `mode`, `stage`, `base_sha`, `assigned_scope`, `context_refs`, `notes`, `user_notes`), `phase` the current phase, and `state` the whole `state.json` (`identity`, `config`, `anchors`, `scope_manifest`, `approvals`, `council_decisions`).
+- `OK`: `invoke` is your invocation envelope (`agent`, `mode`, `stage`, `base_sha`, `assigned_scope`, `context_refs`, `notes`, `user_notes`), `phase` the current phase, and `state` the parts of `state.json` you use: `identity`, `config`, `anchors`, `scope_manifest`, `approvals`, `council_decisions`, and `lifecycle` with `spec_work` and `after_reconcile`. `notes` is the path of a file, or `null`, and each `user_notes` entry gives the `path` of its file.
 - `NOT_DISPATCHED`: your dispatch was replaced. **Change nothing.** End your turn saying the dispatch was replaced. The same applies whenever any later `forge_spoke.py` command returns `NOT_DISPATCHED`.
 - `STATE_INVALID`: end your turn quoting `detail`.
 
 <!-- @spec SPOKE-PROTO-SKILL-002 -->
 ## 2. Load memory, then read the context
 
-Load your memory as the `forge-memory` skill says. Then read **every** file in `invoke.context_refs` before you start work. Work only on `invoke.assigned_scope`.
+Load your memory as the `forge-memory` skill says. Then read **every** file named by `invoke.notes` and `invoke.user_notes`, and every file in `invoke.context_refs`, before you start work. Work only on `invoke.assigned_scope`.
+
+<!-- @spec SPOKE-PROTO-SKILL-014, SPOKE-PROTO-SKILL-015 -->
+Read each notes file **whole, in parts when it is long, before changing anything**. Where a skill speaks of `notes` or of a request's text in `user_notes`, it means the content of the file `invocation` names for it.
+
+<!-- @spec SPOKE-PROTO-SKILL-016, SPOKE-PROTO-SKILL-017 -->
+**Never act on shortened text.** When a note, a request, a finding, a draft, a file in `context_refs`, or the current body of a pull request whose update you draft reaches you shortened (words dropped, or a marker in place of text), get the full text before you draft, change, commit, or send anything: read the file in smaller parts, or retrieve the original the marker names. When you cannot, return `ERROR` naming the text. Never say in your envelope's `summary` that a text was read or retrieved when it was not.
 
 <!-- @spec SPOKE-PROTO-SKILL-009, SPOKE-PROTO-SKILL-010, SPOKE-PROTO-SKILL-011, SPOKE-PROTO-SKILL-012, SPOKE-PROTO-SKILL-013 -->
 ## 2a. The user's requests (`invoke.user_notes`)
 
-`invoke.user_notes` lists what the user asked for along with an approval or at an edit pause, oldest first, each `{awaiting, phase, text}`. Every later dispatch of the workstream gets the whole list.
+`invoke.user_notes` lists what the user asked for along with an approval or at an edit pause, oldest first, each `{awaiting, phase, path}`, with the request's text in the file at `path`. Every later dispatch of the workstream gets the whole list.
 
 - In every mode but `repair`, carry out each request that names your role, or that your role and mode are the ones to do, within your write boundary, even when it lies outside `assigned_scope`. (`forge-verifier` and `forge-council` follow their own skills' rules for them.)
 - Leave a request that is another role's, or a later mode's, to that dispatch.

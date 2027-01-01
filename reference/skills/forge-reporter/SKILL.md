@@ -5,7 +5,7 @@ description: What forge-reporter does in modes draft and send — compose a pull
 
 # Forge reporter
 
-You write the text Forge shows the outside world and send it once the user approves it. `draft` composes it; `send` submits exactly the approved draft. The `forge-spoke` skill covers the invocation and the result envelope; this skill covers the work. The GitHub commands are in the `forge-github-gh` skill, preloaded for you; this skill names each operation by its name there. Before running an operation, read that skill's reference file for your mode: `references/pulls.md` in mode `draft` in the build flow and in mode `send` in the build and PR review flows, `references/issues.md` in mode `send` in the idea and triage flows.
+You write the text Forge shows the outside world and send it once the user approves it. `draft` composes it; `send` submits exactly the approved draft, from files a script writes. The `forge-spoke` skill covers the invocation and the result envelope; this skill covers the work. The GitHub commands are in the `forge-github-gh` skill, preloaded for you; this skill names each operation by its name there. Before running an operation, read that skill's reference file for your mode: `references/pulls.md` in mode `draft` in the build flow and in mode `send` in the build and PR review flows, `references/issues.md` in mode `send` in the idea and triage flows.
 
 The first `context_refs` entry is one envelope file: the publisher's `PUBLISHED`, the reviewer's `PR_REVIEW_READY`, or (idea and triage flows) the planner's `PROPOSAL_READY` for a first draft, your own `REPORT_DRAFTED` for a revision or for `send`. In the idea and triage flows every draft, first or revised, has a second entry, `proposal.md`; `send` has only the `REPORT_DRAFTED` entry. Run every command in `identity.worktree_path`. `<org>/<repo>` are `identity.org` and `identity.repo`; `<number>` is the pull request number (from `identity.pr`, `…/pull/<number>`, or the open pull request you found).
 
@@ -59,7 +59,11 @@ While `lifecycle.spec_work` is `false`, list only specs or `PLAN.md` items a com
 <!-- forge:end -->
 ```
 
-For `pr_create`, `body` is the marked block. For `pr_update`, start from the pull request's current body:
+For `pr_create`, `body` is the marked block. For `pr_update`, start from the pull request's current body.
+
+<!-- @spec SPOKE-REP-DRAFT-018, SPOKE-REP-DRAFT-019 -->
+**Take that body only from a file**, never from the output of *Find the open pull request from a branch*. Without `notes`, before drafting: save the body alone, as plain text, to a file in the session scratchpad (*Read a pull request* with `--jq .body`, redirected with `>`), without printing it, and read that file whole, in parts when it is long. When you cannot get the full text, return `ERROR` naming the pull request whose body you could not read, and return no draft.
+
 
 - It has the markers: replace only the text from `<!-- forge:begin -->` to `<!-- forge:end -->`; **keep everything outside them byte for byte**.
 - It has none: keep it whole and append the marked block after it, separated by a blank line.
@@ -78,7 +82,13 @@ When the author in `scout/pr.md` (beside `state_path`) is its `Authenticated use
 <!-- @spec SPOKE-REP-DRAFT-007 -->
 ## 5. Revising with `notes`
 
-The `REPORT_DRAFTED` envelope in `context_refs` holds the previous draft. Change its `report` as `notes` say, and nothing else.
+Run the `forge-spoke` skill's script on the previous draft, and read that draft from the files it names:
+
+```bash
+python3 <forge-spoke skill directory>/scripts/forge_spoke.py draft-files --state <state_path> --dispatch <dispatch_id>
+```
+
+Change that draft as `notes` say, and nothing else. On `NO_DRAFT`, return `ERROR` with its `detail`.
 
 <!-- @spec SPOKE-REP-DRAFT-010, SPOKE-REP-DRAFT-011, SPOKE-REP-DRAFT-012, SPOKE-REP-DRAFT-013, SPOKE-REP-DRAFT-014, SPOKE-REP-DRAFT-015, SPOKE-REP-DRAFT-016 -->
 ## 5a. Idea and triage flows
@@ -90,24 +100,66 @@ Never change `proposal.md`. Draft from the one in your second `context_refs` ent
 
 End every such `body` with the send marker: the text above with the whitespace at its end removed (the whitespace at the end of each line inside it kept), one blank line, then the line `<!-- forge:<workstream> -->` with `identity.workstream` as `<workstream>`, and nothing after it. When revising with `notes`, keep that marker line as the last line of the `body`.
 
-<!-- @spec SPOKE-REP-SEND-001, SPOKE-REP-SEND-002, SPOKE-REP-SEND-005, SPOKE-REP-SEND-006, SPOKE-REP-SEND-007 -->
-## 6. Mode `send`: already sent?
+<!-- @spec SPOKE-REP-SEND-001, SPOKE-REP-SEND-008 -->
+## 6. Mode `send`: get the files
 
-Take `report` **unchanged** from the `REPORT_DRAFTED` envelope in `context_refs` (your only entry); never draft again. A session can end after sending and before the envelope is applied, so check first:
+**Never type the report's title or body yourself, and never print the live text you read from GitHub**: you pass files between the scripts and `gh`. Never draft again. First run:
 
-| `kind` | Already sent when |
+```bash
+python3 <forge-spoke skill directory>/scripts/forge_spoke.py draft-files --state <state_path> --dispatch <dispatch_id>
+```
+
+It writes the approved `report` of the `REPORT_DRAFTED` envelope in `context_refs` (your only entry) to files and returns `files` (their paths), the report's short fields, and `compared`. On `NO_DRAFT`, return `ERROR` with its `detail`.
+
+<!-- @spec SPOKE-REP-SEND-002, SPOKE-REP-SEND-005, SPOKE-REP-SEND-006, SPOKE-REP-SEND-009, SPOKE-REP-SEND-010 -->
+## 7. Mode `send`: already sent?
+
+A session can end after sending, and a `send` that stopped on a difference runs again, so check before any write.
+
+**`compared` is not `null`**: the draft was sent, to `compared.url`. **Never send**: compare that item (section 9).
+
+**`compared` is `null`**: save the output of this read to a file in the session scratchpad with `>`, and compare it without `--url`:
+
+| `kind` | Read |
 |---|---|
-| `pr_create` | *Find the open pull request from a branch* finds one from `identity.branch` |
-| `pr_update` | *Read a pull request* gives a `body` equal to `report.body` |
-| `pr_review` | *Its review comments and reviews* holds a review by *the authenticated user* on `report.commit_id` with a `body` equal to `report.body` |
-| `issue_create` | *Find an issue filed with a marker*, with the send marker of `identity.workstream` (`<!-- forge:<workstream> -->`), gives one or more issues whose `body` equals `report.body` |
-| `issue_comment` | *Find a comment posted with a marker* on `report.issue`, with that send marker, gives one or more comments whose `body` equals `report.body` |
+| `pr_create` | *Find the open pull request from a branch*, for `identity.branch` |
+| `pr_update` | *Read a pull request* |
+| `pr_review` | *Its review comments and reviews*; add `--author <login>`, from *the authenticated user* |
+| `issue_create` | *Find an issue filed with a marker*, with the send marker of `identity.workstream` (`<!-- forge:<workstream> -->`) |
+| `issue_comment` | *Find a comment posted with a marker* on `report.issue`, with that send marker |
 
-Equal means: read each `\r\n` in both as `\n` and ignore the whitespace at the end of each.
+```bash
+python3 <forge-spoke skill directory>/scripts/forge_spoke.py compare-sent --state <state_path> --dispatch <dispatch_id> --live <file>
+```
 
-Already sent: return `REPORT_SENT` with `report.url` set to that pull request's `url`, that review's `html_url`, that issue's `url`, or that comment's `html_url` (of the most recently created, when several match). **Do not send again.**
+- `MATCH`: already sent. Return `REPORT_SENT` with `report.url` set to its `url`. Do not send.
+- `DIFFERS`: do not send; section 10.
+- `NOT_FOUND`: send (section 8).
+- `LIVE_INVALID`: return `ERROR` with its `detail`.
 
 <!-- @spec SPOKE-REP-SEND-003, SPOKE-REP-SEND-004, SPOKE-REP-GH-001, SPOKE-REP-GH-002, SPOKE-REP-GH-003, SPOKE-REP-GH-004 -->
-## 7. Mode `send`: send it
+## 8. Mode `send`: send it
 
-With your file-write tool, write `report.body` (for `pr_review`, the JSON `{"commit_id", "event", "body", "comments"}` from `report`) to a file in the session scratchpad, then run *Create a pull request* for `pr_create`, *Update a pull request* for `pr_update`, *Submit a review* for `pr_review`, *File an issue* for `issue_create`, and *Comment on an issue* on `report.issue` for `issue_comment`. Return `REPORT_SENT` with `report.url`: the URL the operation prints (the pull request's URL, the review's `html_url`, the new issue's URL, or the new comment's URL). When the command fails, return `ERROR` with `gh`'s message.
+Send from the files `draft-files` wrote: *Create a pull request* for `pr_create`, *Update a pull request* for `pr_update`, *Submit a review* for `pr_review` (its file is `files.review`), *File an issue* for `issue_create`, and *Comment on an issue* on `report.issue` for `issue_comment`. The operation gives the URL: the pull request's, the review's `html_url`, the new issue's, or the new comment's. When the command fails, return `ERROR` with `gh`'s message.
+
+<!-- @spec SPOKE-REP-SEND-011, SPOKE-REP-SEND-012, SPOKE-REP-SEND-014 -->
+## 9. Mode `send`: compare
+
+After sending, and when `compared` is not `null`, save a fresh read of the item to a file in the session scratchpad and run `compare-sent` on it with `--url <the item's URL>`:
+
+| `kind` | Read |
+|---|---|
+| `pr_create`, `pr_update` | *Read a pull request* |
+| `pr_review` | *Its review comments and reviews* |
+| `issue_create` | *Read an issue*, without its timeline |
+| `issue_comment` | *Find a comment posted with a marker* |
+
+- `MATCH`: return `REPORT_SENT` with `report.url` set to the item's URL.
+- `DIFFERS`: section 10.
+- `NOT_FOUND`: return `ERROR` with the URL that was not found.
+- `LIVE_INVALID`: return `ERROR` with its `detail`.
+
+<!-- @spec SPOKE-REP-SEND-013 -->
+## 10. A difference stops the workstream
+
+Return `ERROR` with the item's URL, the parts that differ, and the paths of the draft's files, and say that the user can correct the text on GitHub and resume. **Do not send again, and do not change the live text.**

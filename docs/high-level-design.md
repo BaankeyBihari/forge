@@ -38,10 +38,19 @@ Everything that can be decided mechanically is decided by a Python script (stand
 - **`guard_core.py`** — the per-tool-call guard logic: kill switch, duplicate-call circuit breaker, read-only roles, path boundaries.
 - **`forge_memory.py`** — loads an agent's episodic memory, marking notes anchored to commits the branch no longer contains.
 - **`forge_hub.py`** — the Commander's mechanical steps: classifying the `/forge` argument, composing the resume brief, and picking up result envelopes and user answers as router events.
-- **`forge_spoke.py`** — the spokes' mechanical steps: reading the invocation, committing with Forge trailers written from state, completing and checking the result envelope, and reporting scope facts.
+- **`forge_spoke.py`** — the spokes' mechanical steps: reading the invocation, committing with Forge trailers written from state, completing and checking the result envelope, reporting scope facts, writing the approved draft to the files that are sent, and comparing what was sent with that draft.
 - **`lid_check.py`** — structural LID checks for the verifier: every workstream spec has a test and a code tag, and every `@spec` annotation names a real spec.
 
 The Hub prompt handles what needs judgment: talking to the user, naming workstreams, dispatching, and presenting Council output. Envelopes travel between the Hub, the router, and spokes as files, so no model retypes them.
+
+### Text travels in files
+
+A proxy between Claude Code and the model can shorten long command output: it drops words, or puts a marker in place of the text. An agent that works from such output can miss part of a request, or send text the user never approved. So notes, the user's requests, and approved drafts reach an agent as files, which it can read in parts, and the commands that hand them over print paths instead of the text:
+
+- **Notes and the user's requests.** Reading the invocation writes each one to its own file in the workstream's state directory and prints only the paths.
+- **The approved draft.** A script writes the draft's title and body to files, and the reporter sends those files. After sending, a script compares the live text with the draft, and a report counts as sent only when the script has recorded that they match. When they differ, the workstream stops for the user.
+
+An agent that still receives a note, finding, draft, or context file shortened, or receives the current body of a pull request it is updating that way, gets the full text before it drafts, changes, commits, or sends anything, and returns an error when it cannot. No script can check that an agent read a file, so this part is an instruction; the draft, which leaves the machine, is the part a script checks.
 
 ### Git as the provenance record
 
@@ -109,6 +118,7 @@ Read access goes to the scout, write access to the reporter. An adapter's MCP to
 - Publishing is impossible unless the verifier and reviewer both passed the exact current HEAD on a clean tree.
 - Any workstream can be resumed in a fresh session from its state alone, with the resume brief correct about phase, progress, and next step.
 - Every note the user gives with an answer either reaches an agent that can act on it or is refused with a message.
+- A report counts as sent only when a script has found the live text equal to the approved draft.
 - Workstream state never leaks into the repo or into another workstream.
 - An idea or triage workstream changes nothing in the repository; its only outward action is the issue or comment the user approved.
 - Scripts, spoke skills, Council, `forge-spoke`, and `forge-memory` live in `reference/` with no Claude-specific content, so another CLI can adopt them with its own adapter.
@@ -254,13 +264,14 @@ The installer reads `rev` and compares each pinned Claude Code plugin against th
 | A build without spec work writes no new tests and runs Dev full against the existing suite | QA writes tests anyway; Dev writes tests alongside the code | Keeps the rule that only `forge-qa` modifies tests while sparing a trivial change the QA pass. A change that needs new tests is not trivial and gets spec work. |
 | The user's requests go to every later dispatch until the workstream ends | Only to the next agent that builds something; the router or the Hub picks the agent; through shared memory entries | The next agent is often the wrong one: a test requested after the skeletons is for QA's full pass, but dev's stubs come first. The router cannot tell from free text whom a request is for, and the agents can. A memory entry is background among other background, so an agent can read a request there and pass over it. |
 | The verifier judges whether the user's requests were carried out, and an agent's reason for leaving one undone does not pass it | A required line in the agent's summary, checked by a script; accepting a stated reason | A script can check that a line exists, not that a free-text request was met. Setting a request aside is the user's decision, so it goes to them instead of being settled between two agents. |
+| Notes and approved drafts reach agents and GitHub as files written by a script, and a script compares the sent text with the draft | Only an instruction to fetch the full text when it arrives shortened; shorter command output with the text still in it; a script that sends the draft itself | An agent can overlook that a text was shortened, or claim a read it did not make, so an instruction alone does not protect text that leaves the machine, and any output can still be shortened. A script that ran `gh` itself would hide the write from the guard, which decides on a command's words. |
 | Each agent's model is set at install, from a named preset or a file | Fixed aliases in each profile; the router picks a model per dispatch | An agent profile's `model:` overrides the session's model, so the install decides what each agent runs on, and the user trades cost against quality per install. Routing and Council stay free of model choice. |
 
 ## Success Metrics
 
 - The pytest suite covers every row of the routing table, every role × path combination in the guard, the publish gate, drift detection (fast-forward, rewind, dirty tree), SSH and HTTPS remotes, linked worktrees, and per-line human-code attribution — and passes.
 - A full workstream can be run in the vendored sandbox from `/forge` to publish without manual state edits.
-- **Falsification signals:** a spoke's result is accepted although its guard never ran; an agent commit lands that edits a test from `forge-dev`, or modifies human-authored lines without a recorded approval, and `verify_gate.py` passes it; a publish succeeds with `HEAD` differing from either pass SHA; a resume brief names the wrong phase or next step; spec work is skipped outside `delivery` without the user having approved the planner's call; a note the user gave is neither in a later invocation nor refused; the verifier passes work that leaves out one of the user's requests with no approved ruling setting it aside; any file under `~/.forge/` appears in the repo; an idea or triage workstream makes a commit, or files or posts anything the user did not approve.
+- **Falsification signals:** a spoke's result is accepted although its guard never ran; an agent commit lands that edits a test from `forge-dev`, or modifies human-authored lines without a recorded approval, and `verify_gate.py` passes it; a publish succeeds with `HEAD` differing from either pass SHA; a resume brief names the wrong phase or next step; spec work is skipped outside `delivery` without the user having approved the planner's call; a note the user gave is neither in a later invocation nor refused; the verifier passes work that leaves out one of the user's requests with no approved ruling setting it aside; a report is accepted as sent although the live text differs from the approved draft; any file under `~/.forge/` appears in the repo; an idea or triage workstream makes a commit, or files or posts anything the user did not approve.
 
 ## References
 

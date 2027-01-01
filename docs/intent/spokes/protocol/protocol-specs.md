@@ -6,17 +6,23 @@ Specs under *Skill instructions* describe what the `forge-spoke` skill tells eve
 
 ## Invocation
 
-- [x] **SPOKE-PROTO-CLI-001**: `forge_spoke.py` shall provide the subcommands `invocation`, `commit`, `finish`, and `scope`, print exactly one JSON object with a `status` to stdout, and exit `0` for every status.
+- [x] **SPOKE-PROTO-CLI-001**: `forge_spoke.py` shall provide the subcommands `invocation`, `commit`, `finish`, `scope`, `draft-files`, and `compare-sent`, print exactly one JSON object with a `status` to stdout, and exit `0` for every status.
 - [x] **SPOKE-PROTO-CLI-002**: If `forge_spoke.py` is called with an unknown subcommand or missing or invalid arguments, then it shall exit `2` with a message on stderr.
 - [x] **SPOKE-PROTO-CLI-003**: If the `--state` file is missing or does not parse as a JSON object, then `forge_spoke.py` shall return `status` `STATE_INVALID` with a `detail` saying which.
-- [x] **SPOKE-PROTO-CLI-004**: If `invocation`, `commit`, or `finish` is given a `--dispatch` that differs from `lifecycle.dispatched.dispatch_id`, or `lifecycle.dispatched` is `null`, then `forge_spoke.py` shall return `status` `NOT_DISPATCHED` and change nothing.
+- [x] **SPOKE-PROTO-CLI-004**: If `invocation`, `commit`, `finish`, `draft-files`, or `compare-sent` is given a `--dispatch` that differs from `lifecycle.dispatched.dispatch_id`, or `lifecycle.dispatched` is `null`, then `forge_spoke.py` shall return `status` `NOT_DISPATCHED` and change nothing.
 - [x] **SPOKE-PROTO-CLI-005**: `forge_spoke.py` shall run every git command in `identity.worktree_path`.
 - [x] **SPOKE-PROTO-CLI-006**: `forge_spoke.py` shall use only the Python standard library and external `git` commands.
+- [x] **SPOKE-PROTO-CLI-007**: If `compare-sent`'s `--live` file cannot be read, or a file that `invocation`, `draft-files`, or `compare-sent` writes cannot be written, then `forge_spoke.py` shall exit `2` with a message on stderr.
 
 ## `invocation`
 
-- [x] **SPOKE-PROTO-INV-001**: When `invocation` runs for the outstanding dispatch, `forge_spoke.py` shall return `status` `OK` with `invoke` set to `lifecycle.invoke`, `phase` set to `lifecycle.current_phase`, and `state` set to the whole `state.json` object.
-- [x] **SPOKE-PROTO-INV-002**: `forge_spoke.py invocation` shall not create, change, or delete any file.
+- [x] **SPOKE-PROTO-INV-001**: When `invocation` runs for the outstanding dispatch, `forge_spoke.py` shall return `status` `OK` with `invoke` set to `lifecycle.invoke` changed only as SPOKE-PROTO-INV-005 and SPOKE-PROTO-INV-006 say, `phase` set to `lifecycle.current_phase`, and `state` as SPOKE-PROTO-INV-007 says.
+- [x] **SPOKE-PROTO-INV-002**: `forge_spoke.py invocation` shall create or change no file other than those of SPOKE-PROTO-INV-003 and SPOKE-PROTO-INV-004, and delete none.
+- [x] **SPOKE-PROTO-INV-003**: When `invocation` runs for the outstanding dispatch and `lifecycle.invoke.notes` is not `null`, `forge_spoke.py` shall write exactly that text, in UTF-8 with its line endings unchanged and nothing added, to `envelopes/<dispatch_id>.notes.md` beside `state.json`, replacing an existing file.
+- [x] **SPOKE-PROTO-INV-004**: When `invocation` runs for the outstanding dispatch, `forge_spoke.py` shall write exactly the `text` of the n-th entry of `lifecycle.invoke.user_notes`, counting from 1, in UTF-8 with its line endings unchanged and nothing added, to `envelopes/<dispatch_id>.user-note-<n>.md` beside `state.json`, for every entry, replacing existing files.
+- [x] **SPOKE-PROTO-INV-005**: `forge_spoke.py invocation` shall return `invoke.notes` as the absolute path of the file of SPOKE-PROTO-INV-003, or as `null` when `lifecycle.invoke.notes` is `null`.
+- [x] **SPOKE-PROTO-INV-006**: `forge_spoke.py invocation` shall return `invoke.user_notes` with one entry `{awaiting, phase, path}` per entry of `lifecycle.invoke.user_notes`, in the same order, with `path` the absolute path of that entry's file of SPOKE-PROTO-INV-004 and no `text`, and as an empty list when `lifecycle.invoke` has no `user_notes`.
+- [x] **SPOKE-PROTO-INV-007**: `forge_spoke.py invocation` shall return as `state` an object holding only `identity`, `config`, `anchors`, `scope_manifest`, `approvals`, and `council_decisions` from `state.json`, and `lifecycle` with only `spec_work` and `after_reconcile`, each of these fields `null` when `state.json` has no such field.
 
 ## `commit`
 
@@ -60,6 +66,7 @@ Specs under *Skill instructions* describe what the `forge-spoke` skill tells eve
 - [x] **SPOKE-PROTO-FIN-016**: If the envelope's `status` is `PR_REVIEW_READY` and `review` is not an object with `verdict` one of `approve`, `request_changes`, `comment`, a string `body`, and `comments` a list of `{path, line, body}` with a string `path`, a positive integer `line`, and a string `body`, then `forge_spoke.py finish` shall report a problem.
 - [x] **SPOKE-PROTO-FIN-017**: If the envelope's `status` is `REPORT_DRAFTED` and `report` is not an object whose `kind` is `pr_create` with string `title`, `body`, `base`, `head`; `pr_update` with integer `number` and string `title`, `body`; `pr_review` with integer `number`, string `commit_id`, `event` one of `APPROVE`, `REQUEST_CHANGES`, `COMMENT`, string `body`, and `comments` a list of `{path, line, side, body}`; `issue_create` with string `title`, `body`; or `issue_comment` with string `issue`, `body`, then `forge_spoke.py finish` shall report a problem.
 - [x] **SPOKE-PROTO-FIN-018**: If the envelope's `status` is `REPORT_SENT` and `report.url` is not a non-empty string, then `forge_spoke.py finish` shall report a problem.
+- [x] **SPOKE-PROTO-FIN-023**: If the envelope's `status` is `REPORT_SENT` and there is no drafted report (SPOKE-PROTO-FILES-001), or the drafted report has no comparison record (SPOKE-PROTO-SENT-014) whose `dispatch_id` is the outstanding dispatch's, whose `match` is `true`, and whose `url` equals `report.url`, then `forge_spoke.py finish` shall report a problem.
 - [x] **SPOKE-PROTO-FIN-019**: When `finish` finds no problem, `forge_spoke.py` shall write the completed envelope back to the same file and return `status` `FINISHED`.
 - [x] **SPOKE-PROTO-FIN-020**: When `finish` finds one or more problems, `forge_spoke.py` shall return `status` `INVALID` with every problem in `problems` and leave the envelope file unchanged.
 
@@ -70,6 +77,38 @@ Specs under *Skill instructions* describe what the `forge-spoke` skill tells eve
 - [x] **SPOKE-PROTO-SCOPE-003**: While `anchors.plan_base_sha` is `null`, `forge_spoke.py scope` shall return every `commits` list empty.
 - [x] **SPOKE-PROTO-SCOPE-004**: `forge_spoke.py scope` shall return `completed` and `remaining` equal to `scope_manifest.completed` and `scope_manifest.remaining`.
 - [x] **SPOKE-PROTO-SCOPE-005**: `forge_spoke.py scope` shall not create, change, or delete any file.
+
+## `draft-files`
+
+- [x] **SPOKE-PROTO-FILES-001**: `forge_spoke.py` shall take as the drafted report the `report` of the envelope file named by the first entry of `lifecycle.invoke.context_refs`, when that file is a JSON object with `status` `REPORT_DRAFTED` and a `report` that passes the check of SPOKE-PROTO-FIN-017.
+- [x] **SPOKE-PROTO-FILES-002**: If `draft-files` runs while there is no drafted report per SPOKE-PROTO-FILES-001, then `forge_spoke.py` shall return `status` `NO_DRAFT` with a `detail` saying why and write no file.
+- [x] **SPOKE-PROTO-FILES-003**: When `draft-files` runs for a drafted report of kind `pr_create`, `pr_update`, or `issue_create`, `forge_spoke.py` shall write exactly `report.title`, in UTF-8 with its line endings unchanged and nothing added, to `envelopes/<dispatch_id>.title.txt` beside `state.json`, with the outstanding dispatch's ID.
+- [x] **SPOKE-PROTO-FILES-004**: When `draft-files` runs for a drafted report of any kind, `forge_spoke.py` shall write exactly `report.body`, in UTF-8 with its line endings unchanged and nothing added, to `envelopes/<dispatch_id>.body.md` beside `state.json`, with the outstanding dispatch's ID.
+- [x] **SPOKE-PROTO-FILES-005**: When `draft-files` runs for a drafted report of kind `pr_review`, `forge_spoke.py` shall write a JSON object holding exactly `commit_id`, `event`, `body`, and `comments` from `report`, with their values unchanged, to `envelopes/<dispatch_id>.review.json` beside `state.json`, with the outstanding dispatch's ID.
+- [x] **SPOKE-PROTO-FILES-006**: When `draft-files` has written its files, `forge_spoke.py` shall return `status` `OK` with the report's `kind`, `files` mapping `title`, `body`, and `review` to the absolute path of each file it wrote and holding no key for a file it did not write, and each of `number`, `base`, `head`, `commit_id`, `event`, and `issue` that the report's kind has in SPOKE-PROTO-FIN-017.
+- [x] **SPOKE-PROTO-FILES-007**: `forge_spoke.py draft-files` shall not print the report's title, its body, or any of its review comments.
+- [x] **SPOKE-PROTO-FILES-008**: When `draft-files` returns `OK`, `forge_spoke.py` shall include `compared`, set to the `url` and `match` of the drafted report's comparison record (SPOKE-PROTO-SENT-014), whichever dispatch made it, or to `null` when there is none.
+- [x] **SPOKE-PROTO-FILES-009**: `forge_spoke.py draft-files` shall create or change no file other than those of SPOKE-PROTO-FILES-003, SPOKE-PROTO-FILES-004, and SPOKE-PROTO-FILES-005, and delete none.
+
+## `compare-sent`
+
+- [x] **SPOKE-PROTO-SENT-001**: If `compare-sent` runs for a dispatch whose `invoke.mode` is not `send`, or while there is no drafted report per SPOKE-PROTO-FILES-001, then `forge_spoke.py` shall return `status` `NO_DRAFT` with a `detail` saying why.
+- [x] **SPOKE-PROTO-SENT-002**: `forge_spoke.py compare-sent` shall read the `--live` file as zero or more JSON values one after another, and take as live items each value that is an object, each object in a value that is a list, at any depth of nested lists, and, in place of an object that has a `reviews` list, the items of that list.
+- [x] **SPOKE-PROTO-SENT-003**: If the `--live` file is not UTF-8 text, holds anything that is not JSON, or holds a value that is neither an object nor a list, at the top or inside a list that SPOKE-PROTO-SENT-002 reads items from, then `forge_spoke.py compare-sent` shall return `status` `LIVE_INVALID` with a `detail`.
+- [x] **SPOKE-PROTO-SENT-004**: `forge_spoke.py compare-sent` shall take a live item's URL from its `html_url`, or from its `url` when it has no `html_url`, and read a missing or `null` `title` or `body` of a live item as empty text.
+- [x] **SPOKE-PROTO-SENT-005**: `forge_spoke.py compare-sent` shall count two texts as equal when they are the same after each `\r\n` in both is read as `\n` and the whitespace at the end of each is removed.
+- [x] **SPOKE-PROTO-SENT-006**: When `compare-sent` is given `--url`, `forge_spoke.py` shall compare with the drafted report the live item whose URL is that value.
+- [x] **SPOKE-PROTO-SENT-007**: When `compare-sent` runs without `--url` for a `pr_create` report, `forge_spoke.py` shall compare with it the first live item, whatever its text.
+- [x] **SPOKE-PROTO-SENT-008**: When `compare-sent` runs without `--url` for a `pr_update` report, `forge_spoke.py` shall compare with it the first live item whose title and body both equal the report's.
+- [x] **SPOKE-PROTO-SENT-009**: When `compare-sent` runs without `--url` for a `pr_review` report, `forge_spoke.py` shall compare with it the last live item whose `user.login` is the `--author` value, whose `commit_id` is the report's, and whose body equals the report's, passing over an item whose `user` is missing or `null`.
+- [x] **SPOKE-PROTO-SENT-010**: If `compare-sent` runs without `--url` and without `--author` for a `pr_review` report, then `forge_spoke.py` shall exit `2` with a message on stderr.
+- [x] **SPOKE-PROTO-SENT-011**: When `compare-sent` runs without `--url` for an `issue_create` report, `forge_spoke.py` shall compare with it the live item with the highest `number` among those whose body equals the report's.
+- [x] **SPOKE-PROTO-SENT-012**: When `compare-sent` runs without `--url` for an `issue_comment` report, `forge_spoke.py` shall compare with it the last live item whose body equals the report's.
+- [x] **SPOKE-PROTO-SENT-013**: When `compare-sent` compares a live item with the drafted report, `forge_spoke.py` shall compare the title and the body for `pr_create`, `pr_update`, and `issue_create` and the body alone for `pr_review` and `issue_comment`, and return the item's URL in `url` with `status` `MATCH` when every compared part is equal, and otherwise `DIFFERS` with `parts` listing those of `title` and `body` that are not.
+- [x] **SPOKE-PROTO-SENT-014**: When `compare-sent` returns `MATCH` or `DIFFERS`, `forge_spoke.py` shall write the comparison record `{"dispatch_id", "url", "match", "parts"}` to `envelopes/<the drafted report's envelope's dispatch_id>.compared.json` beside `state.json`, replacing an earlier one, with `dispatch_id` the outstanding dispatch's, `url` the live item's URL, `match` `true` for `MATCH` and `false` for `DIFFERS`, and `parts` the parts that differ, an empty list for `MATCH`.
+- [x] **SPOKE-PROTO-SENT-015**: If no live item qualifies under the one of SPOKE-PROTO-SENT-006 through SPOKE-PROTO-SENT-009, SPOKE-PROTO-SENT-011, and SPOKE-PROTO-SENT-012 that applies, then `forge_spoke.py compare-sent` shall return `status` `NOT_FOUND`.
+- [x] **SPOKE-PROTO-SENT-016**: `forge_spoke.py compare-sent` shall create or change no file other than the comparison record of SPOKE-PROTO-SENT-014, and delete none.
+- [x] **SPOKE-PROTO-SENT-017**: When more than one of these applies to a `compare-sent` call, `forge_spoke.py` shall answer with the first: `NOT_DISPATCHED` (SPOKE-PROTO-CLI-004), `NO_DRAFT` (SPOKE-PROTO-SENT-001), the missing `--author` (SPOKE-PROTO-SENT-010), the unreadable `--live` file (SPOKE-PROTO-CLI-007), `LIVE_INVALID` (SPOKE-PROTO-SENT-003).
 
 ## Agent profiles
 
@@ -100,3 +139,7 @@ Specs under *Skill instructions* describe what the `forge-spoke` skill tells eve
 - [D] **SPOKE-PROTO-SKILL-011**: The `forge-spoke` skill shall tell every spoke to follow the later entry where two entries of `invoke.user_notes` conflict, and to leave undone a request that an approved council ruling set aside, unless a later entry that the ruling's option does not quote asks for it again.
 - [D] **SPOKE-PROTO-SKILL-012**: The `forge-spoke` skill shall tell every spoke, in every mode but `repair`, to say in its envelope's `summary`, for each request in `invoke.user_notes` that falls to it, that it is done, or that it is not done and why.
 - [D] **SPOKE-PROTO-SKILL-013**: The `forge-spoke` skill shall tell every spoke that a request in `invoke.user_notes` gives no right to change protected human-authored lines or another role's files, and to escalate work that needs them as it would any other.
+- [D] **SPOKE-PROTO-SKILL-014**: The `forge-spoke` skill shall tell every spoke to read each file named by `invoke.notes` and `invoke.user_notes` whole, in parts when it is long, before changing anything.
+- [D] **SPOKE-PROTO-SKILL-015**: The `forge-spoke` skill shall tell every spoke that where a skill speaks of `notes` or of the text of a request in `user_notes`, it means the content of the file `invocation` names for it.
+- [D] **SPOKE-PROTO-SKILL-016**: The `forge-spoke` skill shall tell every spoke, when a note, a request, a finding, a draft, a file in `context_refs`, or the current body of a pull request whose update it drafts reaches it shortened (words dropped, or a marker in place of text), to get the full text before it drafts, changes, commits, or sends anything, and to return `ERROR` naming the text when it cannot.
+- [D] **SPOKE-PROTO-SKILL-017**: The `forge-spoke` skill shall tell every spoke never to say in its envelope's `summary` that a text was read or retrieved when it was not.

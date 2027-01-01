@@ -20,7 +20,7 @@ Two tenets shape every spoke:
 
 | Leaf | Prefix | Owns |
 |---|---|---|
-| `protocol/` | `SPOKE-PROTO` | `forge_spoke.py` and the shared `forge-spoke` skill: reading the invocation, committing with trailers, finishing the envelope, scope facts |
+| `protocol/` | `SPOKE-PROTO` | `forge_spoke.py` and the shared `forge-spoke` skill: reading the invocation, committing with trailers, finishing the envelope, scope facts, writing a draft to files, comparing what was sent with it |
 | `planner/` | `SPOKE-PLAN` | `forge-planner`: shaping and the spec call; a proposal in idea and triage workstreams |
 | `spec-writer/` | `SPOKE-SPEC` | `forge-spec-writer`: LID stages 1–4 or a `PLAN.md`, and spec repairs |
 | `qa/` | `SPOKE-QA` | `forge-qa`: test skeletons, full tests, test repairs |
@@ -35,9 +35,9 @@ Two tenets shape every spoke:
 ## A Dispatch, End to End
 
 1. The Hub starts `forge-<role>` with the dispatch ID, `state_path`, and the envelope path (Commander design, *Dispatch*).
-2. The spoke runs `forge_spoke.py invocation`, which prints `lifecycle.invoke` and the whole `state.json` after checking that the dispatch ID is still outstanding. Spokes read state only this way and never write it.
+2. The spoke runs `forge_spoke.py invocation`, which checks that the dispatch ID is still outstanding, writes the notes and the user's requests to files, and prints the invocation with the paths of those files and the parts of `state.json` a spoke uses. Spokes read state only this way and never write it.
 3. It loads its memory with `forge_memory.py load` (forge-memory design).
-4. It reads every file in `context_refs`, works on `assigned_scope` and on the user's requests that fall to it (*The user's requests*), and, if it commits, commits only with `forge_spoke.py commit`.
+4. It reads every notes file and every file in `context_refs` whole, works on `assigned_scope` and on the user's requests that fall to it (*The user's requests*), and, if it commits, commits only with `forge_spoke.py commit`.
 5. If it has a memory partition, it saves at most one memory entry.
 6. It writes the judgment part of its result envelope to `envelopes/<dispatch_id>.json` with its file-write tool, then runs `forge_spoke.py finish`, which fills in the computed fields and checks the result. It fixes what `finish` reports and runs it again until it passes.
 7. It ends its turn with a one-paragraph reply for the Hub. The reply carries no data the router needs.
@@ -54,9 +54,13 @@ Before changing an existing file, `forge-qa` and `forge-dev` run `verify_gate.py
 
 The spec writer needs no such check: its commits are exempt from the human-code rule (gates design). The planner commits nothing.
 
+### Text that arrives shortened
+
+A proxy between Claude Code and the model can drop words from long command output or put a marker in place of it (HLD, *Text travels in files*). When a note, a request, a finding, a draft, a file in `context_refs`, or the current body of a pull request whose update it drafts reaches a spoke that way, the spoke gets the full text, for example by reading the file in smaller parts or retrieving the original the marker names, before it drafts, changes, commits, or sends anything. When it cannot, it returns `ERROR` naming the text. Its `summary` never says a text was read or retrieved when it was not. This is an instruction: no script can check what an agent read.
+
 ### The user's requests
 
-`invoke.user_notes` lists what the user asked for with an approval or at an edit pause (router design, *Notes with an Answer*). Every dispatch carries the whole list, because only the agents can tell whom each request is for. In every mode but `repair`, whose work is exactly its `notes`, a spoke:
+`invoke.user_notes` lists, as one file per request, what the user asked for with an approval or at an edit pause (router design, *Notes with an Answer*). Every dispatch carries the whole list, because only the agents can tell whom each request is for. In every mode but `repair`, whose work is exactly its `notes`, a spoke:
 
 - carries out each request that names its role, or that its role and mode are the ones to do, within its write boundary, even when the request lies outside `assigned_scope`;
 - leaves a request that is another role's, or a later mode's, to that dispatch;
