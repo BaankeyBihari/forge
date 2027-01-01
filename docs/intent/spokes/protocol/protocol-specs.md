@@ -2,7 +2,7 @@
 
 Design: `protocol-design.md`. Implementation: `reference/scripts/forge_spoke.py`, `reference/skills/forge-spoke/SKILL.md`, and `claude/agents/forge-*.md`.
 
-Specs under *Skill instructions* describe what the `forge-spoke` skill tells every spoke to do. Deferred (`[D]`) until the sandbox scenario run checks them: no automated test can verify what a skill tells an agent to do. SPOKE-PROTO-SKILL-018 through SPOKE-PROTO-SKILL-024 need that run in an interactive session, with a test run longer than 3 minutes that passes, one that fails, and one stopped at the limit. Every other spec is tested with pytest.
+Specs under *Skill instructions* describe what the `forge-spoke` skill tells every spoke to do. Deferred (`[D]`) until the sandbox scenario run checks them: no automated test can verify what a skill tells an agent to do. SPOKE-PROTO-SKILL-018 through SPOKE-PROTO-SKILL-025 need that run in an interactive session, with a test run longer than 3 minutes that passes, one that fails, and one stopped at the limit. Every other spec is tested with pytest.
 
 ## Invocation
 
@@ -57,7 +57,7 @@ A **start** is a `run-tests` call without `--run`; a **wait** is one with `--run
 - [ ] **SPOKE-PROTO-RUN-007**: While a run is going, its supervisor shall hold an exclusive `flock` on `envelopes/<dispatch_id>.test-run.lock` beside `state.json`, which the test command does not inherit.
 - [ ] **SPOKE-PROTO-RUN-008**: `forge_spoke.py run-tests` shall write everything the test command prints to standard output and standard error to `envelopes/<dispatch_id>.test-run-<n>.log` beside `state.json`.
 - [ ] **SPOKE-PROTO-RUN-009**: When the `run-tests` call that started a run returns or is killed together with its process group, the run shall go on and its result shall still be recorded.
-- [ ] **SPOKE-PROTO-RUN-010**: When the test command exits before the limit of SPOKE-PROTO-RUN-011, the supervisor shall stop every process left in the test command's process group and then record `status` `EXITED` with `exit_code`, the command's own exit status, or 128 plus the signal number when a signal ended it.
+- [ ] **SPOKE-PROTO-RUN-010**: When the test command exits before the limit of SPOKE-PROTO-RUN-011, the supervisor shall stop every process left in the test command's process group and then record `status` `EXITED` with `exit_code`, the command's own exit status, or 128 plus the signal number when a signal ended it, whether or not every process left in the group could be stopped.
 - [ ] **SPOKE-PROTO-RUN-011**: If the test command has not exited 600 seconds after the run started, then the supervisor shall stop the test command's process group and record `status` `TIMED_OUT` with no `exit_code` and with `processes_gone`, `true` when it saw the group empty and `false` when it did not within 5 seconds of the last signal.
 - [ ] **SPOKE-PROTO-RUN-012**: When the supervisor stops a process group, it shall send the group `SIGTERM`, and send `SIGKILL` to a group that still has a process 5 seconds later.
 - [ ] **SPOKE-PROTO-RUN-013**: When a start that started a run, or a wait, has waited 100 seconds and the run is still going, `forge_spoke.py run-tests` shall return `status` `RUNNING` with `run`, `command`, `log`, and `next`, the complete shell-quoted command that waits for the same run, with `--wait` 1 after a start and one more than this call's `--wait` after a wait.
@@ -67,6 +67,7 @@ A **start** is a `run-tests` call without `--run`; a **wait** is one with `--run
 - [ ] **SPOKE-PROTO-RUN-017**: If a wait names a run the dispatch does not have, then `forge_spoke.py run-tests` shall return `status` `RUN_NOT_FOUND`.
 - [ ] **SPOKE-PROTO-RUN-018**: If `run-tests` is given `--run` without `--wait`, `--wait` without `--run`, `--command` together with `--run`, a blank `--command`, or a `--run` or `--wait` that is not a whole number of at least 1, then `forge_spoke.py` shall exit `2` with a message on stderr and start nothing.
 - [ ] **SPOKE-PROTO-RUN-019**: `forge_spoke.py run-tests` and its supervisor shall themselves create or change no file other than those of SPOKE-PROTO-RUN-006, SPOKE-PROTO-RUN-007, and SPOKE-PROTO-RUN-008.
+- [ ] **SPOKE-PROTO-RUN-020**: When more than one of these applies to a `run-tests` call, `forge_spoke.py` shall answer with the first: the usage error (SPOKE-PROTO-RUN-018), `NOT_DISPATCHED` (SPOKE-PROTO-CLI-004), `NO_COMMAND` (SPOKE-PROTO-RUN-003), `COMMAND_REFUSED` (SPOKE-PROTO-RUN-004), `ALREADY_RUNNING` (SPOKE-PROTO-RUN-005).
 
 ## `finish`
 
@@ -175,3 +176,4 @@ A **start** is a `run-tests` call without `--run`; a **wait** is one with `--run
 - [D] **SPOKE-PROTO-SKILL-022**: The `forge-spoke` skill shall tell a spoke whose run of what its mode defines as the whole test suite returns `TIMED_OUT` to return `ERROR` asking the user for a narrower `config.test_command`, and never to split a suite into parts.
 - [D] **SPOKE-PROTO-SKILL-023**: The `forge-spoke` skill shall tell a spoke whose run of tests in scope returns `TIMED_OUT` with `processes_gone` `true` that it may run a narrower command, and that it then names in its envelope's `summary` the tests it did not run.
 - [D] **SPOKE-PROTO-SKILL-024**: The `forge-spoke` skill shall tell a spoke whose run returns `LOST`, or `TIMED_OUT` with `processes_gone` `false`, to return `ERROR` naming the run's log.
+- [D] **SPOKE-PROTO-SKILL-025**: The `forge-spoke` skill shall tell a spoke that got `ALREADY_RUNNING` for a `command` other than the one it gave to start its own command once that run has ended, and not to take that run's result for its own command's.

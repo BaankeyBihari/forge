@@ -91,7 +91,7 @@ The supervisor is a process of the same script in a session of its own, holding 
 
 Each run has its own record, so an earlier run's result is never read as a later one's. The record says `RUNNING` until the supervisor replaces it with the result. A run is **going** while its record says `RUNNING` and the lock is held. The kernel releases the lock when the supervisor dies, however it dies, and a process ID that was reused cannot be mistaken for it. The test command does not inherit the lock.
 
-**Ending.** When the test command exits, the supervisor stops whatever it left in its process group and then records `EXITED`. At 600 seconds from the start, it stops the run and records `TIMED_OUT`. Stopping sends `SIGTERM` to the process group, then `SIGKILL` 5 seconds later to what is left, and then checks for up to 5 seconds that the group is empty.
+**Ending.** When the test command exits, the supervisor stops whatever it left in its process group and then records `EXITED`, even when something there could not be stopped: the command's own status is known either way. At 600 seconds from the start, it stops the run and records `TIMED_OUT`. Stopping sends `SIGTERM` to the process group, then `SIGKILL` 5 seconds later to what is left, and then checks for up to 5 seconds that the group is empty.
 
 **Waiting.** A call waits until the run has a result, for at most 100 seconds. With `--run N --wait K` it waits for the run N already started; K only makes each call differ from the last, because the guard blocks a fourth identical call in a row. The `RUNNING` result prints the whole next command in `next`, with K one higher. Asking for a run that has ended returns its result again.
 

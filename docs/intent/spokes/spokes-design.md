@@ -79,7 +79,7 @@ A spoke that runs tests uses `config.test_command` when it is set. Otherwise it 
 A spoke runs tests only with `forge_spoke.py run-tests` (protocol design), whichever role it has and however small the run. The script starts the command, records its exit status, waits, and stops a run that reaches 10 minutes; the skill describes none of these as steps to do by hand.
 
 - The command is given plain: no pipe, no `;` or `||` after it, no `&`. Each of these replaces the tests' exit status.
-- While the result is `RUNNING`, the spoke runs the printed `next` command, until the result is final.
+- While the result is `RUNNING`, the spoke runs the printed `next` command, until the result is final. After `ALREADY_RUNNING`, the result belongs to the `command` shown; when that is not the command the spoke gave, it starts its own once that run has ended.
 - Each call is made in the foreground with the longest timeout the shell call allows (for example, 600000 ms in Claude Code). Nothing is run in the background, and the spoke does not sleep or poll in any other way.
 - A spoke says nothing about whether tests pass unless it saw the command's exit status in this dispatch. Only `EXITED` carries one.
 
