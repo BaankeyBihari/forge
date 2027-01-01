@@ -106,11 +106,14 @@ hooks:
     - hooks:
         - type: command
           command: FORGE_HOME=<state dir> python3 <skills>/forge/scripts/guard_paths.py
+          onFailure: block
 ```
 
 with no matcher, so every tool call of the agent is checked, and with both paths absolute and each quoted by `shlex.quote`, so a path with no special characters stays bare. A template that already has a `hooks:` block refuses with `TEMPLATE_INVALID`. Every profile gets it, Council personas included: a nested agent runs its own frontmatter hooks, not its parent's.
 
-The hook runs the `python3` found on the session's `PATH`. When that Python is older than 3.11, `guard_paths.py` blocks the call with a reason before importing anything else. When no `python3` is found, the hook fails without blocking, the guard records nothing, and the router's guard-ran check stops the workstream.
+The hook runs the `python3` found on the session's `PATH`. When that Python is older than 3.11, `guard_paths.py` blocks the call with a reason before importing anything else.
+
+With `onFailure: block`, Claude Code 2.1.295 or later also blocks the call when the hook gives no answer: no `python3` is found, the script crashes, or the hook runs past its timeout. Older versions are not known to honor the field. Where it has no effect, such a call goes ahead; when the hook never ran in a dispatch, the guard records nothing and the router's guard-ran check stops the workstream.
 
 Project scope writes only untracked files. A planned file, or `.claude/settings.local.json`, that git tracks refuses with `TRACKED_TARGET`. Each top-level installed path and `.claude/settings.local.json` get a line in `.git/info/exclude` (`/.claude/skills/forge`, `/.claude/agents/forge-dev.md`, …) unless that exact line is already there. On a reinstall, lines the earlier install added stay recorded when still wanted and are removed when not.
 
@@ -133,7 +136,7 @@ The build is a local marketplace rooted at `<state dir>/plugin/`:
 `plugin.json` carries Forge's `version`. Claude Code loads a local-directory plugin as it is on disk at each session start or `/reload-plugins`, whatever its version says, so a rebuild needs no version bump to take effect.
 
 `hooks.json` registers the guard once under `PreToolUse` with no matcher:
-`FORGE_HOME=<state dir> python3 "${CLAUDE_PLUGIN_ROOT}"/skills/forge/scripts/guard_paths.py`, the state directory quoted by `shlex.quote` as in plain files. Generated profiles carry no `hooks:` block, since Claude Code ignores it in plugin agents.
+`FORGE_HOME=<state dir> python3 "${CLAUDE_PLUGIN_ROOT}"/skills/forge/scripts/guard_paths.py`, the state directory quoted by `shlex.quote` as in plain files. The hook sets no `onFailure`: it fires on every tool call of every session, so a missing `python3` would block the user's own sessions too. Generated profiles carry no `hooks:` block, since Claude Code ignores it in plugin agents.
 
 Plugin mode needs the `claude` command on `PATH`; without it the install refuses with `CLAUDE_MISSING`. A marketplace is registered when `<config>/plugins/known_marketplaces.json` has an entry under its name; the entry's `installLocation` is its directory. A `forge-local` entry whose `installLocation` is another directory refuses with `MARKETPLACE_CONFLICT`. After writing the build, the installer runs `claude plugin marketplace add <state dir>/plugin` (skipped when `forge-local` is registered at that directory) and `claude plugin install forge@forge-local`, which is harmless to repeat on a reinstall.
 
@@ -317,7 +320,8 @@ Each step prints one line to stdout, every line starting with `forge-installer: 
 | Install record location | Fixed `~/.forge/install.json` | Under the state directory; `~/.claude/forge-install.json`; a record inside each project repository | The overlap rules need every install in one place; a record under the state directory splits into one per state directory and lets a project install sit over a global one, and a record inside each repository is invisible to a global install. Keeping it beside Forge's default state keeps Forge files out of Claude Code's configuration directory and out of repositories. |
 | Install record shape | One entry per configuration directory, each naming its `cli` | A list of installs; entries keyed by repository | A repository can hold installs for several CLIs, each in its own configuration directory, so that directory is the unique key; `cli` limits the overlap rules to installs of the same CLI. |
 | Edited files on reinstall | Refuse and name them | Overwrite, keeping `<file>.forge-edited`; overwrite silently | The user's edits are never lost or moved behind their back; uninstall follows the same rule. |
-| Guard interpreter | `python3` from the session's `PATH`; the adapter blocks on Python older than 3.11 | Absolute path of the interpreter the installer checked | An absolute path breaks when a version manager removes that interpreter. A missing `python3` cannot block the call, but the router's guard-ran check stops the workstream. |
+| Guard interpreter | `python3` from the session's `PATH`; the adapter blocks on Python older than 3.11 | Absolute path of the interpreter the installer checked | An absolute path breaks when a version manager removes that interpreter. A missing `python3` blocks the call through `onFailure` in a plain-files install; in a plugin install the router's guard-ran check stops the workstream. |
+| A guard hook that fails or times out | `onFailure: block` in plain-files profiles, unset in the plugin's `hooks.json` | Set in both; set in neither; refuse to install on Claude Code older than 2.1.295 | A plain-files hook runs only in Forge agents, so blocking there cannot touch the user's own work, while the plugin's hook runs in every session. The field adds to the router's guard-ran check, so an older Claude Code is no reason to refuse. |
 | Changing an install under a running workstream | Refuse while any workstream lock is held | Warn and continue | Replacing the guard or skills mid-dispatch changes a running spoke's rules (*Stop over guess*). |
 | State directory inside a git working tree | Refuse | Allow; refuse only inside the target repository | Workstream state must never appear in a repository, and worktree isolation refuses spoke writes into a main checkout. A user whose home directory is a git working tree sets `FORGE_HOME` outside it. |
 | Write order | All checks, then the record with planned hashes, files, plugin commands, settings, exclude lines | Roll back on failure; write the record last | A record with planned hashes lets a rerun or uninstall recognize every file the run wrote; rollback adds a second path that can itself fail midway. Settings are changed after the `claude` commands, which write the same file. |

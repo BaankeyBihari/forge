@@ -411,7 +411,7 @@ def render_profile(lines, model, guard_command):
     if guard_command is None:  # plugin: Claude Code ignores hooks in plugin agents
         return "\n".join(["---", *fm, *lines[end:]])
     fm += ["hooks:", "  PreToolUse:", "    - hooks:", "        - type: command",
-           f"          command: {json.dumps(guard_command)}"]
+           f"          command: {json.dumps(guard_command)}", "          onFailure: block"]
     return "\n".join(["---", *fm, *lines[end:]])
 
 

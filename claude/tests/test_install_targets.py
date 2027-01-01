@@ -781,3 +781,13 @@ def test_reinstall_keeps_recorded_settings_created(install, home):
     ok(install())
     ok(install())
     assert entry(home, global_config(home))["settings_created"] is True
+
+
+# @spec INST-PLAIN-003
+def test_guard_hook_blocks_on_failure(install, checkout, home):
+    ok(install())
+    for a in agents(checkout):
+        fm = split_profile((global_config(home) / "agents" / f"{a}.md").read_text())[0]
+        start, end = hooks_span(fm)
+        pairs = [line.strip().lstrip("- ").partition(":") for line in fm[start:end]]
+        assert [yaml_scalar(v) for k, _, v in pairs if k.strip() == "onFailure"] == ["block"], (a, fm)
