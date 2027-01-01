@@ -27,7 +27,7 @@ def main():
     agent = data.get("agent_type")
     if not isinstance(agent, str) or not agent.startswith(("forge-", "forge:forge-")):
         return 0
-    if sys.version_info < (3, 11):
+    if sys.version_info < (3, 11):  # noqa: UP036 (the hook may run under any python3)
         print("Forge guard blocked this call (PYTHON_TOO_OLD): the python3 on PATH is "
               f"{sys.version_info[0]}.{sys.version_info[1]}; Forge needs 3.11 or newer", file=sys.stderr)
         return 2

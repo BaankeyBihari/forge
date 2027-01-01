@@ -34,6 +34,23 @@ mise run test                                              # full suite on every
 mise run test:3.11                                         # one version; add `-- <test paths>` for a subset
 ```
 
+## Lint and CI
+
+```bash
+mise run lint    # ruff, shellcheck, markdownlint, typos, skill frontmatter
+mise run hooks   # optional: run the same checks before each commit
+```
+
+Every pull request runs the lint checks and the test suite on Python 3.11 to 3.15. `main` takes changes only through pull requests that pass `ci` and SonarCloud.
+
+## Release
+
+```bash
+gh workflow run release.yml --ref main
+```
+
+The workflow computes the next `YYYY.M.N` tag, runs the tests, publishes a GitHub release, and moves the `stable` branch to it. Never push a tag by hand.
+
 ## License
 
 [MIT](LICENSE)

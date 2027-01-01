@@ -25,7 +25,7 @@ import socket
 import subprocess
 import sys
 import tempfile
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -79,7 +79,7 @@ def git_ok(cwd, *args):
 
 
 def now_iso(ts=None):
-    dt = datetime.fromtimestamp(ts, timezone.utc) if ts is not None else datetime.now(timezone.utc)
+    dt = datetime.fromtimestamp(ts, UTC) if ts is not None else datetime.now(UTC)
     return dt.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
@@ -542,7 +542,7 @@ def new(cwd, args, promoted_from=None, ignore=None):
         try:
             task = Path(args.task_file).read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError) as e:
-            raise UsageError(f"cannot read --task-file {args.task_file}: {e}")
+            raise UsageError(f"cannot read --task-file {args.task_file}: {e}") from e
         if not task.strip():
             raise UsageError(f"--task-file {args.task_file} is empty")
 
@@ -682,7 +682,7 @@ def close(cwd, args):
         try:
             reason = Path(args.reason_file).read_text(encoding="utf-8").strip()
         except (OSError, UnicodeDecodeError) as e:
-            raise UsageError(f"cannot read --reason-file {args.reason_file}: {e}")
+            raise UsageError(f"cannot read --reason-file {args.reason_file}: {e}") from e
         if not reason:
             raise UsageError(f"--reason-file {args.reason_file} is empty")
     checkout = Checkout(cwd)
@@ -698,12 +698,12 @@ def close(cwd, args):
         if proc.returncode != 0:
             return {"status": "WORKTREE_DIRTY", "detail": proc.stderr.strip()}
     if reason is not None:  # a drop always archives, whatever the retention
-        state["dropped"] = {"reason": reason, "at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+        state["dropped"] = {"reason": reason, "at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")}
         write_json_atomic(sd / "state.json", state)
     elif (state.get("config") or {}).get("retention", "archive") == "delete":
         shutil.rmtree(sd)
         return {"status": "CLOSED", "retention": "delete"}
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     dest = forge_home() / "archive" / checkout.org / checkout.repo / f"{args.workstream}-{stamp}"
     dest.parent.mkdir(parents=True, exist_ok=True)
     shutil.move(str(sd), str(dest))

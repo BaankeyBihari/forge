@@ -8,7 +8,6 @@ import sys
 from pathlib import Path
 
 import pytest
-
 from conftest import SCRIPTS, commit, git, head, init_repo, load_module, run_script
 
 A_SPECS = "docs/intent/a/a-specs.md"

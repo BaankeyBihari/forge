@@ -45,7 +45,7 @@ SPECIAL = set(WORD_END) | set("\\#'\"`{}[]$=?*+@!")  # any other character only 
 # The escapes of $'...' that bash and zsh read alike.
 ESCAPE = re.compile(r"""\\(?:([abeEfnrtv\\'"?])|([0-7]{1,3})|x([0-9A-Fa-f]{1,2})|u([0-9A-Fa-f]{1,4})"""
                     r"""|U([0-9A-Fa-f]{1,8}))""")
-ESCAPED = dict(zip("abeEfnrtv\\'\"?", "\a\b\x1b\x1b\f\n\r\t\v\\'\"?"))
+ESCAPED = dict(zip("abeEfnrtv\\'\"?", "\a\b\x1b\x1b\f\n\r\t\v\\'\"?", strict=True))
 KEYWORDS = {"if", "then", "elif", "else", "while", "until", "do", "{", "!"}
 GIT_VALUE_OPTIONS = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env"}
 GIT_FORBIDDEN = {"merge", "checkout", "switch", "worktree", "rebase", "reset", "clean", "stash", "restore",

@@ -8,7 +8,6 @@ import json
 from pathlib import Path
 
 import pytest
-
 from conftest import commit, git, head, read_state, run_script, write_state
 
 

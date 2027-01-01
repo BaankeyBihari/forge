@@ -148,7 +148,7 @@ def install_lock():
             except (OSError, ValueError):
                 pid = None
             if attempt or not isinstance(pid, int) or isinstance(pid, bool) or pid_alive(pid):
-                raise Refuse("INSTALL_BUSY", f"another installer run holds {LOCK}")
+                raise Refuse("INSTALL_BUSY", f"another installer run holds {LOCK}") from None
             LOCK.unlink(missing_ok=True)  # its process is gone
     with os.fdopen(fd, "w") as f:
         f.write(json.dumps({"pid": os.getpid()}))
@@ -165,7 +165,7 @@ def load_record():
     try:
         data = json.loads(RECORD.read_text(encoding="utf-8"))
     except (OSError, ValueError) as e:
-        raise Refuse("RECORD_INVALID", f"{RECORD} cannot be read: {e}")
+        raise Refuse("RECORD_INVALID", f"{RECORD} cannot be read: {e}") from e
     if not isinstance(data, dict) or not isinstance(data.get("installs"), dict):
         raise Refuse("RECORD_INVALID", f"{RECORD} has no installs object")
     return data
@@ -240,7 +240,7 @@ def load_rev():
     try:
         data = json.loads(path.read_text())
     except (OSError, ValueError) as e:
-        raise Refuse("REV_INVALID", f"{path} cannot be read: {e}")
+        raise Refuse("REV_INVALID", f"{path} cannot be read: {e}") from e
     if not isinstance(data, dict):
         raise Refuse("REV_INVALID", f"{path} is not a JSON object")
     for name, pin in data.items():
@@ -265,7 +265,7 @@ def check_pins(pins, config):
             raise ValueError("no plugins object")
     except (OSError, ValueError, AttributeError) as e:
         plugins, note = {}, f" ({path} cannot be read: {e})"
-    for name, pin in pins.items():
+    for pin in pins.values():
         if "plugin" not in pin:
             continue
         entries = plugins.get(pin["plugin"])
@@ -318,7 +318,7 @@ def read_version():
     try:
         text = path.read_text()
     except OSError as e:
-        raise Refuse("SOURCE_INVALID", f"{path} cannot be read: {e}")
+        raise Refuse("SOURCE_INVALID", f"{path} cannot be read: {e}") from e
     version = text[:-1] if text.endswith("\n") else text
     if not re.fullmatch(r"[0-9]{4}\.([1-9]|1[0-2])\.[1-9][0-9]*", version):
         raise Refuse("SOURCE_INVALID", f"{path} must hold one line yyyy.m.count, such as 2026.11.1")
@@ -375,7 +375,7 @@ def load_models_file(value, agents):
     try:
         data = json.loads(Path(value).read_text())
     except (OSError, ValueError) as e:
-        raise Refuse("MODELS_INVALID", f"{value} cannot be read: {e}")
+        raise Refuse("MODELS_INVALID", f"{value} cannot be read: {e}") from e
     if not isinstance(data, dict):
         raise Refuse("MODELS_INVALID", f"{value} is not a JSON object")
     for key, model in data.items():
@@ -424,7 +424,7 @@ def read_settings(path):
     try:
         data = json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError) as e:
-        raise Refuse("SETTINGS_INVALID", f"{path} cannot be read: {e}")
+        raise Refuse("SETTINGS_INVALID", f"{path} cannot be read: {e}") from e
     bad = not isinstance(data, dict)
     if not bad:
         env, perms = data.get("env", {}), data.get("permissions", {})
@@ -650,11 +650,8 @@ def check_overlap(entries, key, scope, config):
     for k, e in entries.items():
         if k == key and e.get("scope") == scope:
             continue
-        if scope == "global" and (e.get("scope") == "project" or k == key):
-            clashes.append((k, e))
-        elif scope == "project" and e.get("scope") in ("global", "plugin"):
-            clashes.append((k, e))
-        elif scope == "plugin" and (e.get("scope") == "project" or k == key):
+        if (scope in ("global", "plugin") and (e.get("scope") == "project" or k == key)) \
+                or (scope == "project" and e.get("scope") in ("global", "plugin")):
             clashes.append((k, e))
     if clashes:
         names = "; ".join(f"{e.get('scope')} install {e.get('repo') or k} "
@@ -787,7 +784,7 @@ def install(opts):
             entry["exclude_added"] = [line for line in exclude_wanted
                                       if line in prev_exclude or line not in present_before]
     except (OSError, Refuse) as e:
-        raise Refuse("STEP_FAILED", f"the {step} step failed: {e}; rerun the installer to finish")
+        raise Refuse("STEP_FAILED", f"the {step} step failed: {e}; rerun the installer to finish") from e
     entry.update(files=hashes, settings_added=added, complete=True)
     save_record(record)
     if not plugin_root:
