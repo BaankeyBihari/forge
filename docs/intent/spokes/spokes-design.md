@@ -56,7 +56,7 @@ The spec writer needs no such check: its commits are exempt from the human-code 
 
 ### Text that arrives shortened
 
-A proxy between Claude Code and the model can drop words from long command output or put a marker in place of it (HLD, *Text travels in files*). When a note, a request, a finding, a draft, or a file in `context_refs` reaches a spoke that way, the spoke gets the full text, for example by reading the file in smaller parts or retrieving the original the marker names, before it changes, commits, or sends anything. When it cannot, it returns `ERROR` naming the text. Its `summary` never says a text was read or retrieved when it was not. This is an instruction: no script can check what an agent read.
+A proxy between Claude Code and the model can drop words from long command output or put a marker in place of it (HLD, *Text travels in files*). When a note, a request, a finding, a draft, a file in `context_refs`, or the current body of a pull request whose update it drafts reaches a spoke that way, the spoke gets the full text, for example by reading the file in smaller parts or retrieving the original the marker names, before it drafts, changes, commits, or sends anything. When it cannot, it returns `ERROR` naming the text. Its `summary` never says a text was read or retrieved when it was not. This is an instruction: no script can check what an agent read.
 
 ### The user's requests
 
