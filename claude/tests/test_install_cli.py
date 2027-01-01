@@ -13,10 +13,24 @@ import sys
 from pathlib import Path
 
 import pytest
-
-from install_fixtures import (LID_COMMIT, LID_PLUGIN, base_env, build_checkout, config_key, git, init_repo,
-                              read_record, record_path, run_installer, write_installed_plugins, write_rev)
-from install_fixtures import checkout, home, install, repo  # noqa: F401  (fixtures)
+from install_fixtures import (  # noqa: F401  (fixtures)
+    LID_COMMIT,
+    LID_PLUGIN,
+    base_env,
+    build_checkout,
+    checkout,
+    config_key,
+    git,
+    home,
+    init_repo,
+    install,
+    read_record,
+    record_path,
+    repo,
+    run_installer,
+    write_installed_plugins,
+    write_rev,
+)
 
 REAL_PYTHON = os.path.realpath(sys.executable)
 

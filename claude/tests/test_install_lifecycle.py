@@ -15,10 +15,21 @@ import subprocess
 from pathlib import Path
 
 import pytest
-
-from install_fixtures import LID_COMMIT, LID_PLUGIN, git, init_repo, read_record, record_path, \
-    config_key, write_installed_plugins, write_rev
-from install_fixtures import checkout, home, install, repo  # noqa: F401  (fixtures)
+from install_fixtures import (  # noqa: F401  (fixtures)
+    LID_COMMIT,
+    LID_PLUGIN,
+    checkout,
+    config_key,
+    git,
+    home,
+    init_repo,
+    install,
+    read_record,
+    record_path,
+    repo,
+    write_installed_plugins,
+    write_rev,
+)
 
 needs_non_root = pytest.mark.skipif(os.geteuid() == 0, reason="permission bits do not bind root")
 
@@ -155,7 +166,7 @@ REC_FIELDS = {"cli", "scope", "repo", "state_dir", "source", "source_sha", "sour
 def test_global_record_entry_fields(install, home):
     ok(install())
     e = read_record(home)["installs"][gkey(home)]
-    assert REC_FIELDS <= set(e)
+    assert set(e) >= REC_FIELDS
     assert (e["cli"], e["scope"], e["repo"], e["exclude_added"], e["complete"]) == \
         ("claude", "global", None, [], True)
     assert e["state_dir"] == default_state(home)
@@ -166,7 +177,7 @@ def test_global_record_entry_fields(install, home):
 def test_project_record_entry_fields(install, home, repo):
     ok(install("--project", repo))
     e = read_record(home)["installs"][pkey(repo)]
-    assert REC_FIELDS <= set(e)
+    assert set(e) >= REC_FIELDS
     assert (e["cli"], e["scope"], e["repo"], e["backup"], e["complete"]) == \
         ("claude", "project", os.path.realpath(repo), None, True)
     assert isinstance(e["exclude_added"], list) and e["exclude_added"]

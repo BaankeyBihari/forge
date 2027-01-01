@@ -15,7 +15,7 @@ import json
 import re
 import subprocess
 import sys
-from functools import lru_cache
+from functools import cache
 
 DEFAULT_TEST_PATTERNS = [
     "tests/**", "test/**", "**/__tests__/**", "**/testdata/**", "**/fixtures/**",
@@ -44,7 +44,7 @@ class GitError(Exception):
 # ------------------------------------------------------------------ path classes
 
 
-@lru_cache(maxsize=None)
+@cache
 def _pattern_regex(pattern):
     parts = pattern.split("/")
     out = ""
@@ -112,7 +112,7 @@ class Repo:
             fmt = "%x1e".join(f"%(trailers:key={k},valueonly,separator=%x1f)" for k in TRAILERS)
             fields = self.out("show", "-s", f"--format={fmt}", commit).rstrip("\n").split("\x1e")
             self._trailers[commit] = {
-                k: [v.strip() for v in f.split("\x1f") if v.strip()] for k, f in zip(TRAILERS, fields)
+                k: [v.strip() for v in f.split("\x1f") if v.strip()] for k, f in zip(TRAILERS, fields, strict=False)
             }
         return self._trailers[commit]
 
@@ -172,9 +172,7 @@ class Protection:
         if self.repo.is_forge(origin):
             return False
         baseline = self.base is not None and self.repo.is_ancestor(origin, self.base)
-        if baseline and self.plan and any(matches(path, p) for p in self.assigned):
-            return False
-        return True
+        return not (baseline and self.plan and any(matches(path, p) for p in self.assigned))
 
     def _approval_identities(self, index, path):
         key = (index, path)
@@ -189,9 +187,9 @@ class Protection:
 
     def covered(self, agent, path, identity):
         for i, approval in enumerate(self.approvals):
-            if approval.get("agent") == agent and path in (approval.get("paths") or []):
-                if identity is None or identity in self._approval_identities(i, path):
-                    return True
+            if approval.get("agent") == agent and path in (approval.get("paths") or []) \
+                    and (identity is None or identity in self._approval_identities(i, path)):
+                return True
         return False
 
 
@@ -200,7 +198,7 @@ def _human_findings(repo, rules, commit, parent, agent, path):
     diff = repo.out("diff", "-U0", "--no-renames", "--no-color", parent, commit, "--", path)
     findings = []
     if re.search(r"^Binary files ", diff, re.M):
-        if not repo.run("cat-file", "-e", f"{parent}:{path}", check=False).returncode == 0:
+        if repo.run("cat-file", "-e", f"{parent}:{path}", check=False).returncode != 0:
             return []  # added: nothing human to change
         last = repo.out("log", "-1", "--format=%H", parent, "--", path).strip()
         if last and rules.protected(last, path) and not rules.covered(agent, path, None):
@@ -240,9 +238,9 @@ FLIPS = {"- [ ]": "- [x]", "- [x]": "- [ ]"}
 # @spec GATE-BND-003
 def _marker_only(repo, parent, commit, path):
     """Whether every hunk of the commit's change to path only flips spec markers between [ ] and [x]."""
-    if not repo.run("cat-file", "-e", f"{parent}:{path}", check=False).returncode == 0:
+    if repo.run("cat-file", "-e", f"{parent}:{path}", check=False).returncode != 0:
         return False
-    if not repo.run("cat-file", "-e", f"{commit}:{path}", check=False).returncode == 0:
+    if repo.run("cat-file", "-e", f"{commit}:{path}", check=False).returncode != 0:
         return False
     hunks = []
     for line in repo.out("diff", "-U0", "--no-renames", "--no-color", parent, commit, "--", path).splitlines():
@@ -257,7 +255,7 @@ def _marker_only(repo, parent, commit, path):
     for removed, added in hunks:
         if len(removed) != len(added):
             return False
-        for old, new in zip(removed, added):
+        for old, new in zip(removed, added, strict=True):
             head = old[:5]
             if not SPEC_LINE.match(old) or head not in FLIPS or new != FLIPS[head] + old[5:]:
                 return False

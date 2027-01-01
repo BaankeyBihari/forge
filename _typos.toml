@@ -1,0 +1,11 @@
+[files]
+extend-exclude = [
+  ".claude/**",
+  ".agents/**",
+  ".nox/**",
+  ".vendor/**",
+]
+
+[default.extend-words]
+BaankeyBihari = "BaankeyBihari"
+unparseable = "unparseable"

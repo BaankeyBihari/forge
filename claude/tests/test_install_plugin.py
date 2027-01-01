@@ -8,11 +8,21 @@ import json
 import os
 import re
 import shlex
+from pathlib import Path
 
 import pytest
-
-from install_fixtures import VERSION, claude_calls, config_key, read_record, record_path, tool_path
-from install_fixtures import checkout, home, install, repo  # noqa: F401  (fixtures)
+from install_fixtures import (  # noqa: F401  (fixtures)
+    VERSION,
+    checkout,
+    claude_calls,
+    config_key,
+    home,
+    install,
+    read_record,
+    record_path,
+    repo,
+    tool_path,
+)
 
 AGENTS_DIR = "agents"
 
@@ -64,7 +74,7 @@ def frontmatter(text):
 def test_plugin_build_is_a_local_marketplace(plugin, checkout, home):
     ok(plugin("--plugin"))
     root = build(home)
-    market = json.loads(open(f"{root}/.claude-plugin/marketplace.json").read())
+    market = json.loads(Path(f"{root}/.claude-plugin/marketplace.json").read_text())
     assert market["name"] == "forge-local"
     assert market["plugins"] == [{"name": "forge", "source": "./forge"}]
     for skill in (p.name for p in (checkout / "claude/skills").iterdir()):
@@ -78,12 +88,12 @@ def test_plugin_build_is_a_local_marketplace(plugin, checkout, home):
 # @spec INST-PLUG-002
 def test_plugin_manifest_names_forge_and_version(plugin, home):
     ok(plugin("--plugin"))
-    assert json.loads(open(f"{build(home)}/forge/.claude-plugin/plugin.json").read()) == \
+    assert json.loads(Path(f"{build(home)}/forge/.claude-plugin/plugin.json").read_text()) == \
         {"name": "forge", "version": VERSION}
 
 
 def hook_command(home):
-    hooks = json.loads(open(f"{build(home)}/forge/hooks/hooks.json").read())["hooks"]
+    hooks = json.loads(Path(f"{build(home)}/forge/hooks/hooks.json").read_text())["hooks"]
     assert list(hooks) == ["PreToolUse"], hooks
     (group,) = hooks["PreToolUse"]
     assert "matcher" not in group, group
@@ -105,7 +115,7 @@ def test_plugin_hook_runs_installed_guard(plugin, home):
 def test_plugin_hook_quotes_state_dir(plugin, home, tmp_path):
     state = tmp_path / "state with 'quote"
     ok(plugin("--plugin", FORGE_HOME=state))
-    command = json.loads(open(f"{os.path.realpath(state)}/plugin/forge/hooks/hooks.json").read()) \
+    command = json.loads(Path(f"{os.path.realpath(state)}/plugin/forge/hooks/hooks.json").read_text()) \
         ["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
     assert shlex.split(command)[0] == f"FORGE_HOME={os.path.realpath(state)}"
 
@@ -184,7 +194,7 @@ def test_plain_record_has_empty_prefix(plugin, home):
 def test_plugin_writes_forge_install_json(plugin, home):
     ok(plugin("--plugin"))
     path = f"{build(home)}/forge/skills/forge/scripts/forge_install.json"
-    assert json.loads(open(path).read()) == {"agent_prefix": "forge:"}
+    assert json.loads(Path(path).read_text()) == {"agent_prefix": "forge:"}
     assert path in read_record(home)["installs"][cfg(home)]["files"]
 
 
@@ -275,4 +285,4 @@ def test_plain_install_refused_over_real_plugin_install(plugin, home):
 # @spec INST-PLUG-003
 def test_plugin_hook_sets_no_on_failure(plugin, home):
     ok(plugin("--plugin"))
-    assert "onFailure" not in open(f"{build(home)}/forge/hooks/hooks.json").read()
+    assert "onFailure" not in Path(f"{build(home)}/forge/hooks/hooks.json").read_text()

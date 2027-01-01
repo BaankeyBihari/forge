@@ -1,0 +1,23 @@
+config:
+  default: true
+  MD013: false
+  MD022: false
+  MD024:
+    siblings_only: true
+  MD031: false
+  MD032: false
+  MD033: false
+  MD038: false
+  MD040: false
+  MD041: false
+  MD046: false
+  MD060: false
+
+ignores:
+  - "docs/notes.md"
+  - ".claude/**"
+  - ".agents/**"
+  - ".pytest_cache/**"
+  - ".nox/**"
+  - ".vendor/**"
+  - "node_modules/**"

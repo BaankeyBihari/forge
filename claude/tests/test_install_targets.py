@@ -8,13 +8,23 @@ import os
 import re
 import shlex
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
-
-from install_fixtures import LID_COMMIT, LID_PLUGIN, config_key, git, init_repo, read_record, write_installed_plugins
-from install_fixtures import checkout, home, install, repo  # noqa: F401  (fixtures)
+from install_fixtures import (  # noqa: F401  (fixtures)
+    LID_COMMIT,
+    LID_PLUGIN,
+    checkout,
+    config_key,
+    git,
+    home,
+    init_repo,
+    install,
+    read_record,
+    repo,
+    write_installed_plugins,
+)
 
 PRESETS = ["balanced", "sonnet", "opus", "fable-opus", "fable"]
 TOP = ["opus", "sonnet", "opus", "fable", "fable"]
@@ -740,7 +750,7 @@ def test_settings_backed_up_once_before_change(install, home):
     assert len(found) == 1, found
     m = re.fullmatch(r"settings\.json\.forge-backup-(\d{8}T\d{6}Z)", found[0].name)
     assert m, found[0].name
-    taken = datetime.strptime(m.group(1), "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc).timestamp()
+    taken = datetime.strptime(m.group(1), "%Y%m%dT%H%M%SZ").replace(tzinfo=UTC).timestamp()
     assert abs(time.time() - taken) < 600
     assert found[0].read_text() == original
     assert found[0].name in proc.stdout + proc.stderr

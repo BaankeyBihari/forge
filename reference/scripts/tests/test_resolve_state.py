@@ -17,11 +17,10 @@ import socket
 import subprocess
 import sys
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
-
 from conftest import (
     HOLDER_SESSION,
     SCRIPTS,
@@ -30,7 +29,6 @@ from conftest import (
     git,
     head,
     holder_args,
-    init_repo,
     read_state,
     run_script,
     set_origin,
@@ -982,7 +980,7 @@ def archived_state(forge_home):
 
 # @spec WS-CLOSE-006
 def test_close_with_reason_records_dropped(workstream, forge_home, tmp_path):
-    before = datetime.now(timezone.utc).replace(microsecond=0)
+    before = datetime.now(UTC).replace(microsecond=0)
     res = close(workstream, "--reason-file", reason_file(tmp_path))
     assert res.returncode == 0 and res.json["status"] == "CLOSED"
     assert not workstream["state_path"].parent.exists()
@@ -991,7 +989,7 @@ def test_close_with_reason_records_dropped(workstream, forge_home, tmp_path):
     assert dropped["reason"] == "Superseded by the auth rewrite."
     at = datetime.fromisoformat(dropped["at"])
     assert at.utcoffset() == timedelta(0)
-    assert before <= at <= datetime.now(timezone.utc)
+    assert before <= at <= datetime.now(UTC)
 
 
 # @spec WS-CLOSE-006

@@ -64,7 +64,6 @@ For `pr_create`, `body` is the marked block. For `pr_update`, start from the pul
 <!-- @spec SPOKE-REP-DRAFT-018, SPOKE-REP-DRAFT-019 -->
 **Take that body only from a file**, never from the output of *Find the open pull request from a branch*. Without `notes`, before drafting: save the body alone, as plain text, to a file in the session scratchpad (*Read a pull request* with `--jq .body`, redirected with `>`), without printing it, and read that file whole, in parts when it is long. When you cannot get the full text, return `ERROR` naming the pull request whose body you could not read, and return no draft.
 
-
 - It has the markers: replace only the text from `<!-- forge:begin -->` to `<!-- forge:end -->`; **keep everything outside them byte for byte**.
 - It has none: keep it whole and append the marked block after it, separated by a blank line.
 

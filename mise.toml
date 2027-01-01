@@ -3,6 +3,12 @@
 python = ["3.15", "3.14", "3.13", "3.12", "3.11"]
 uv = "0.13"
 "pipx:nox" = "2026.10"
+node = "26"
+ruff = "0.17"
+shellcheck = "0.12"
+typos = "1.53"
+"npm:markdownlint-cli2" = "0.25"
+pre-commit = "4.7"
 
 [tasks.test]
 description = "Run the test suite on Python 3.11 to 3.15 in parallel"
@@ -27,3 +33,45 @@ run = "nox -s tests-3.14 --"
 [tasks."test:3.15"]
 description = "Run the test suite on Python 3.15; args are test paths, e.g. `mise run test:3.15 -- reference/scripts/tests/test_lid_check.py`"
 run = "nox -s tests-3.15 --"
+
+[tasks."lint:py"]
+description = "Run ruff on the Python files"
+run = "ruff check ."
+
+[tasks."lint:shell"]
+description = "Run a syntax check and shellcheck on the shell scripts"
+run = 'for f in claude/*.sh scripts/*.sh; do bash -n "$f" || exit 1; done && shellcheck claude/*.sh scripts/*.sh'
+
+[tasks."lint:md"]
+description = "Run markdownlint-cli2 on the Markdown files"
+run = 'markdownlint-cli2 "**/*.md"'
+
+[tasks."lint:typos"]
+description = "Run the typos spell checker"
+run = "typos"
+
+[tasks."lint:skills"]
+description = "Check each skill's frontmatter: name equal to its folder, description of 1 to 1024 characters"
+run = '''
+python3 - <<'PY'
+import re
+from pathlib import Path
+skills = sorted(Path("reference/skills").glob("*/SKILL.md")) + [Path("claude/skills/forge/SKILL.md")]
+for path in skills:
+    m = re.match(r"^---\n(.*?)\n---\n", path.read_text(encoding="utf-8"), re.S)
+    assert m, f"{path}: missing frontmatter"
+    meta = dict(line.split(":", 1) for line in m.group(1).splitlines() if ":" in line)
+    name, desc = meta.get("name", "").strip(), meta.get("description", "").strip()
+    assert name == path.parent.name, f"{path}: name {name!r} is not the folder name"
+    assert 0 < len(desc) <= 1024, f"{path}: description has {len(desc)} characters"
+print(f"{len(skills)} skills ok")
+PY
+'''
+
+[tasks.lint]
+description = "Run every lint check"
+depends = ["lint:py", "lint:shell", "lint:md", "lint:typos", "lint:skills"]
+
+[tasks.hooks]
+description = "Install the git pre-commit hooks"
+run = "pre-commit install"

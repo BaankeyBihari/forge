@@ -144,7 +144,7 @@ Each finding carries `kind` and `severity` (`error` unless the table says otherw
 | Plan paths | `docs/**` and `PLAN.md` | Also `.lid/**` | Current LID keeps its design tree under `docs/`; a `.lid/` directory is not part of it. |
 | Test patterns | Default list, replaceable per workstream | Fixed list; per-repository config file | Test layouts vary by language; overriding per workstream needs no file in the repository. |
 | Renames | Treated as delete plus add | Follow renames | Moving a test file is still a change to a test path; following renames would let a rename carry a file across boundaries. |
-| Exit codes | `0` pass, `1` findings | Always `0` with JSON | A gate should be usable as a shell condition (`verify_gate.py check-publish … || abort`). |
+| Exit codes | `0` pass, `1` findings | Always `0` with JSON | A gate should be usable as a shell condition (`verify_gate.py check-publish … \|\| abort`). |
 | Fast-forward check at publish | Part of the publish gate | Left to the publisher's prompt | Rewriting a remote branch is destructive; a script can check it. |
 
 ## Open Questions & Future Decisions

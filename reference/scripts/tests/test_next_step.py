@@ -17,7 +17,6 @@ import sys
 from pathlib import Path
 
 import pytest
-
 from conftest import (
     SCRIPTS,
     commit,
@@ -4143,7 +4142,7 @@ def drift_after_dirty_tree(r):
     (drift_again_at_reconcile, "forge-dev", "full", DELTA_A),
     (drift_after_dirty_tree, "forge-dev", "full", DELTA_A),
 ])
-def test_after_reconcile_opts_hold_the_next_dispatchs_notes_refs_and_mode(r, source, agent, mode, notes):
+def test_after_reconcile_opts_hold_the_notes_of_the_next_dispatch_refs_and_mode(r, source, agent, mode, notes):
     assert dispatches(source(r), "forge-verifier", "RECONCILE")
     stored = opts_of(r)
     assert notes in json.dumps(stored)

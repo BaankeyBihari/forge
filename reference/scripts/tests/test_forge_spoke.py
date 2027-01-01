@@ -23,7 +23,6 @@ import time
 from pathlib import Path
 
 import pytest
-
 from conftest import (
     SCRIPTS,
     commit,
@@ -2489,7 +2488,7 @@ def test_a_run_still_going_returns_running_with_the_next_wait(rt):
         assert Path(script).resolve() == (SCRIPTS / "forge_spoke.py").resolve()
         rest = words[words.index(script) + 1:]
         assert rest[0] == "run-tests"
-        return dict(zip(rest[1::2], rest[2::2]))
+        return dict(zip(rest[1::2], rest[2::2], strict=True))
 
     def expected(k):
         return {"--state": str(rt.ws.sp.resolve()), "--dispatch": DISPATCH, "--run": "1", "--wait": str(k)}

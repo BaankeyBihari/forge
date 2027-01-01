@@ -466,7 +466,7 @@ def validate_envelope(ctx, env):
     if env.get("status") not in allowed:
         return f"status {env.get('status')} is not allowed for {d['agent']} in {phase}"
     head_sha = env.get("head_sha") or ""
-    if not ctx.git("cat-file", "-e", f"{head_sha}^{{commit}}", check=False).returncode == 0 \
+    if ctx.git("cat-file", "-e", f"{head_sha}^{{commit}}", check=False).returncode != 0 \
             or not ctx.is_ancestor(head_sha, ctx.head()):
         return f"head_sha {head_sha} is not HEAD or an ancestor of it"
     if d["agent"] in NON_COMMITTING and head_sha != d["base_sha"]:

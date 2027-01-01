@@ -18,7 +18,6 @@ import time
 from pathlib import Path
 
 import pytest
-
 from conftest import HOLDER_SESSION, load_module
 
 AGENTS = ["forge-planner", "forge-spec-writer", "forge-qa", "forge-dev", "forge-verifier", "forge-reviewer",
@@ -266,7 +265,7 @@ def test_runs_are_per_agent(ctx):
 
 # @spec GUARD-DUP-002
 def test_fingerprint_uses_canonical_json(ctx):
-    for i in range(3):
+    for _ in range(3):
         ctx("forge-dev", tool_name="Read", agent_id="a1", tool_input={"a": 1, "b": 2})
     assert blocked(ctx("forge-dev", tool_name="Read", agent_id="a1", tool_input={"b": 2, "a": 1}),
                    "DUPLICATE_CALL")
