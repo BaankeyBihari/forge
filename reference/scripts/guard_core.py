@@ -4,8 +4,8 @@
 Design: docs/intent/guard/guard-design.md. Specs: docs/intent/guard/guard-specs.md.
 
 decide(call) takes the acting agent and the call (agent_type, agent_id, session_id, cwd,
-scratchpad_dir, tool_name, tool_input, plus `target` for write tools or `command` for
-shell calls) and returns {"allow": bool, "code": str | None, "reason": str}.
+scratchpad_dir, tool_name, tool_input, plus `target` for write tools, or `command` and
+`background` for shell calls) and returns {"allow": bool, "code": str | None, "reason": str}.
 Each CLI adapter maps its own hook input onto this shape.
 """
 
@@ -689,10 +689,19 @@ def check_command(agent, command, depth=0, writes=(), seen=None):
     return None
 
 
+def command_block(agent, command):
+    """The command check with the tracker index: the block decision, or None."""
+    try:
+        writes = _load_index()
+    except ValueError as e:
+        return block("TRACKER_INDEX_INVALID", str(e))
+    return check_command(agent, command, 0, writes)
+
+
 # --------------------------------------------------------------------- entry
 
 
-# @spec GUARD-ORDER-001, GUARD-KILL-001, GUARD-WS-002, GUARD-REC-002
+# @spec GUARD-ORDER-001, GUARD-KILL-001, GUARD-WS-002, GUARD-REC-002, GUARD-BG-001
 def decide(call):
     agent = call.get("agent_type") or ""
     try:
@@ -715,10 +724,9 @@ def decide(call):
     tool = call.get("tool_name")
     if tool in WRITE_TOOLS:
         return check_write(agent, call, sd, state) or allow()
+    if tool == "Bash" and call.get("background"):
+        return block("BACKGROUND_CALL", "Forge agents make every shell call in the foreground; run tests with "
+                     "forge_spoke.py run-tests, which does its own waiting")
     if tool == "Bash" and call.get("command") is not None:
-        try:
-            writes = _load_index()
-        except ValueError as e:
-            return block("TRACKER_INDEX_INVALID", str(e))
-        return check_command(agent, call["command"], 0, writes) or allow()
+        return command_block(agent, call["command"]) or allow()
     return allow()

@@ -44,8 +44,29 @@ Read each notes file **whole, in parts when it is long, before changing anything
 - In every mode but `repair`, say in your envelope's `summary`, for each request that falls to you, that it is done, or that it is not done and why.
 - A request gives no right to change protected human-authored lines or another role's files: escalate work that needs them as you would any other.
 
-<!-- @spec SPOKE-PROTO-SKILL-006 -->
+<!-- @spec SPOKE-PROTO-SKILL-006, SPOKE-PROTO-SKILL-018, SPOKE-PROTO-SKILL-019, SPOKE-PROTO-SKILL-020, SPOKE-PROTO-SKILL-021 -->
+<!-- @spec SPOKE-PROTO-SKILL-022, SPOKE-PROTO-SKILL-023, SPOKE-PROTO-SKILL-024, SPOKE-PROTO-SKILL-025 -->
 ## 3. Running tests
+
+Run tests only this way, however small the run:
+
+```bash
+python3 <this skill's directory>/scripts/forge_spoke.py run-tests --state <state_path> --dispatch <dispatch_id> [--command '<test command>']
+```
+
+Without `--command` it runs `config.test_command`. The script starts the command, records its exit status, waits, and stops a run that reaches 10 minutes.
+
+- Give the test command alone: no pipe, no command after it (`;`, `||`, `&&`), and no `&`. Each replaces the tests' exit status.
+- Make each `run-tests` call in the foreground with the longest timeout the shell call allows (for example, 600000 ms in Claude Code). Never run tests in the background, and never sleep or poll in any other way.
+- `RUNNING`: run the command in `next`, and repeat until the result is final.
+- `ALREADY_RUNNING`: run `next` too. The result belongs to the `command` shown: when that is not the command you gave, start your own once that run has ended, and do not take its result for yours.
+- `EXITED`: `exit_code` is the test command's own status; only `0` is a pass. The full output is in `log`.
+- Say that tests pass or fail only when you saw the command's `exit_code` in this dispatch.
+- `TIMED_OUT` has no verdict. When the run was what your mode defines as the whole test suite, return `ERROR` asking the user for a narrower `config.test_command`; never split a suite into parts. When it was tests in scope and `processes_gone` is `true`, you may run a narrower command, and you name in your envelope's `summary` the tests you did not run.
+- `LOST`, or `TIMED_OUT` with `processes_gone` `false`: return `ERROR` naming the `log`.
+- `COMMAND_REFUSED` or `NO_COMMAND`: `detail` says why.
+
+Which command to run:
 
 - Use `config.test_command` when it is set.
 - Otherwise determine the command from the repository: its build files, CI configuration, and README. Record it as a tooling quirk in your memory entry (`forge-memory`, section 3), so later dispatches reuse it.
@@ -112,7 +133,7 @@ python3 <this skill's directory>/scripts/forge_spoke.py finish --state <state_pa
 **Run `finish` until it returns `FINISHED`.**
 
 - `ENVELOPE_MISSING`: write the envelope at `path`.
-- `INVALID`: fix every entry in `problems`, then run `finish` again: edit the envelope, commit work you meant to commit, or delete files your own test runs left.
+- `INVALID`: fix every entry in `problems`, then run `finish` again: edit the envelope, commit work you meant to commit, wait for your test run, or delete files your own test runs left.
 - A problem you cannot fix that way (a commit you should not have, changes you did not make): rewrite the envelope as `ERROR` with the problem in `escalation.details`, and run `finish` again.
 
 <!-- @spec SPOKE-PROTO-SKILL-005 -->
