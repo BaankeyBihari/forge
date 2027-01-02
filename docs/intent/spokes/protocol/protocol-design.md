@@ -222,8 +222,8 @@ A live file that reached the disk shortened differs from the draft or is not val
 Preloaded into every spoke, it carries the procedure of the spokes design's *A Dispatch, End to End*, in that order, and these rules:
 
 - Read the invocation with `invocation` before anything else; on `NOT_DISPATCHED`, end the turn saying the dispatch was replaced.
-- Read each file named by `invoke.notes` and `invoke.user_notes` whole, in parts when it is long, before changing anything. Where a skill speaks of `notes` or of a request's text, it means the content of these files.
-- Get the full text of anything that arrives shortened, or return `ERROR` (spokes design, *Text that arrives shortened*).
+- Read each file named by `invoke.notes` and `invoke.user_notes` whole, before changing anything. Where a skill speaks of `notes` or of a request's text, it means the content of these files.
+- Open the files the work relies on with the file-read tool, save long command output to a file and open that, read again in smaller line ranges what still arrives shortened or return `ERROR`, and say nothing in the `summary` about how a text was read (spokes design, *Text that arrives shortened*). The skill says "your file-read tool" and names Claude Code's `Read` only as the example.
 - Carry out the user's requests in `user_notes` that fall to the role, and account for each in the summary (spokes design, *The user's requests*).
 - Commit only through `commit`, staging with `git add` first. Never pass trailers by hand.
 - Run tests only as the spokes design's *Running tests* says.

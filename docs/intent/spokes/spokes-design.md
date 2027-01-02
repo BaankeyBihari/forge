@@ -37,7 +37,7 @@ Two tenets shape every spoke:
 1. The Hub starts `forge-<role>` with the dispatch ID, `state_path`, and the envelope path (Commander design, *Dispatch*).
 2. The spoke runs `forge_spoke.py invocation`, which checks that the dispatch ID is still outstanding, writes the notes and the user's requests to files, and prints the invocation with the paths of those files and the parts of `state.json` a spoke uses. Spokes read state only this way and never write it.
 3. It loads its memory with `forge_memory.py load` (forge-memory design).
-4. It reads every notes file and every file in `context_refs` whole, works on `assigned_scope` and on the user's requests that fall to it (*The user's requests*), and, if it commits, commits only with `forge_spoke.py commit`.
+4. It reads every notes file and every file in `context_refs` whole, with its file-read tool (*Text that arrives shortened*), works on `assigned_scope` and on the user's requests that fall to it (*The user's requests*), and, if it commits, commits only with `forge_spoke.py commit`.
 5. If it has a memory partition, it saves at most one memory entry.
 6. It writes the judgment part of its result envelope to `envelopes/<dispatch_id>.json` with its file-write tool, then runs `forge_spoke.py finish`, which fills in the computed fields and checks the result. It fixes what `finish` reports and runs it again until it passes.
 7. It ends its turn with a one-paragraph reply for the Hub. The reply carries no data the router needs.
@@ -56,7 +56,16 @@ The spec writer needs no such check: its commits are exempt from the human-code 
 
 ### Text that arrives shortened
 
-A proxy between Claude Code and the model can drop words from long command output or put a marker in place of it (HLD, *Text travels in files*). When a note, a request, a finding, a draft, a file in `context_refs`, or the current body of a pull request whose update it drafts reaches a spoke that way, the spoke gets the full text, for example by reading the file in smaller parts or retrieving the original the marker names, before it drafts, changes, commits, or sends anything. When it cannot, it returns `ERROR` naming the text. Its `summary` never says a text was read or retrieved when it was not. This is an instruction: no script can check what an agent read.
+A proxy between Claude Code and the model can drop words from long command output or put a marker in place of it, while the result of the file-read tool arrives whole by default (HLD, *Text travels in files*). Every spoke has that tool (`Read` in Claude Code), so it is the first way to read a text the work relies on, not a fallback:
+
+- **Files.** A spoke opens every notes file, request, finding, draft, and file in `context_refs` with the file-read tool, never with `cat` or another shell command. It reads a long file in successive line ranges to its end. Where `context_refs` names a directory, it opens each file in it.
+- **Command output.** Long output the work relies on, such as an issue, a commit log, or a diff, goes to a file in the session scratchpad with `>`, without being printed, and the spoke opens that file with the file-read tool. Short results (a status, a SHA, the JSON a script prints) are read as printed.
+
+When a text still arrives shortened (words dropped, or a marker in place of text), the spoke reads it again with the file-read tool in smaller line ranges, before it drafts, changes, commits, or sends anything. Output that was printed first goes to a file, by running the command again when that changes nothing. When the text is still shortened, the spoke returns `ERROR` naming it.
+
+A spoke that finds only after doing work from a text that the text was shortened reads it in full, compares it with that work, committed or not, corrects what is wrong, and only then writes its envelope.
+
+The `summary` reports the work and says nothing about how a text was read: not that it was shortened, retrieved, or read whole. Nobody needs that sentence, and a spoke that does not write it cannot write it falsely. An `ERROR` does name the text that could not be read, and neither its `escalation.details` nor the reply to the Hub claims a read that did not happen. All of this is instruction: no script can check what an agent read.
 
 ### The user's requests
 
@@ -130,6 +139,8 @@ The profile's body is short: "You are `forge-<role>`. Follow the `forge-spoke` s
 | Test command | `config.test_command`, else discovered and remembered | Always discovered; always configured | Most repositories reveal their test command; a fixed value overrides discovery when it guesses wrong. |
 | A suite that takes more than 10 minutes | `ERROR`, asking for a narrower `config.test_command` | Split the suite into parts; run without a limit | Parts can pass where the whole fails, and a run without a limit never returns when a test hangs. The cost is that a narrower command proves less at `VERIFY_FINAL`, which the user decides. |
 | Claude Code's 600000 ms in the shared skill | Named as an example | Neutral wording only, with the value in the Claude agent profiles | An agent acts on a number more surely than on "the longest allowed", and three profiles can drift apart. It is an accepted exception to the HLD's rule that `reference/` holds no Claude-specific content. |
+| How a spoke reads text it relies on | The file-read tool, with long command output saved to a file first | Any command, then fetch the full text when it arrives shortened; a proxy's own retrieval tool in the profiles; a script that prints a file in small parts | The file-read tool is in every profile and its result arrives whole by default. An agent can miss that a text was shortened, a retrieval tool ties Forge to one proxy, and a script's output is shell output that can be shortened too. |
+| Claims about reading | None in the `summary` | A ban on false claims only; `finish` checking the transcript, or the words of the `summary` | Agents have broken a ban on false claims while trying to account for a read. A transcript does not show what reached the agent, and matching words is guesswork. |
 | Which spoke acts on a request | Each spoke judges it from the text, its role, and its mode, and reports what it did | The router or the Hub addresses each request to a role; a required envelope field per request | Free text rarely names a role, and an address chosen wrongly hides the request from the agent it is for. A field shows only that a line was written, not that the request was met, which the verifier checks from the repository. |
 
 ## Open Questions & Future Decisions

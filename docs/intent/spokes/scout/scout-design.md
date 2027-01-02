@@ -26,7 +26,7 @@ The scout may run on a dirty tree (router design, *Read-only agents and dirty tr
 
 ### `PRE_PLAN`
 
-Reads `identity.issue` (*Read an issue*: title, body, labels, comments, and the issues and pull requests linked to it) and writes `issue.md`: the problem in the reporter's words, acceptance criteria stated or implied, constraints from the comments, linked work, and the repository areas the issue points at, found by searching the code for the names it mentions. It records what the issue says, not a plan.
+Reads `identity.issue` (*Read an issue*: title, body, labels, comments) and the issues and pull requests linked to it (*An issue's timeline*) and writes `issue.md`: the problem in the reporter's words, acceptance criteria stated or implied, constraints from the comments, linked work, and the repository areas the issue points at, found by searching the code for the names it mentions. It records what the issue says, not a plan.
 
 ### `TRIAGE`
 
@@ -44,7 +44,9 @@ There is no issue. The scout reads the idea in `task.md`, searches for related w
 
 ### Files
 
-Every mode writes each of its files whole, replacing what an earlier dispatch left, so a `RECON` dispatched again after an error never leaves a stale file beside a fresh one. A `gh` call that fails (the issue cannot be read, `gh` is not authenticated, a rate limit) is returned as `ERROR` with `gh`'s message; the scout writes no partial file. The outcomes the `forge-github-gh` skill lists as results despite their exit code, a pull request with pending checks or with none, are not failures.
+In `PRE_PLAN`, `TRIAGE`, `IDEA`, and `PR_FETCH` the scout saves each read of an issue, a timeline, a pull request, or search results to a file in the session scratchpad without printing it, in the operation's text form where it has one, and works from that file, opened with its file-read tool (spokes design, *Text that arrives shortened*). What it writes to `scout/` is all the later spokes see of the tracker, so text lost from a printed read would be lost to all of them. A pull request's diff and its threads go to their files in `scout/` without the scout reading them.
+
+Every mode writes each of its files whole, replacing what an earlier dispatch left, so a `RECON` dispatched again after an error never leaves a stale file beside a fresh one. A `gh` call that fails (the issue cannot be read, `gh` is not authenticated, a rate limit) is returned as `ERROR` with `gh`'s message; the scout leaves no partial file, and deletes one a failed command has begun. The outcomes the `forge-github-gh` skill lists as results despite their exit code, a pull request with pending checks or with none, are not failures.
 
 ### `PR_FETCH`
 

@@ -43,16 +43,35 @@ It tells the role to read a reference file, from the `references/` directory bes
 It also states the rules every `gh` call shares:
 
 - **Where to run, and which repository.** In `identity.worktree_path`, so `gh` takes the host from the worktree's remotes. A command about an issue or pull request known by its URL takes the repository from that URL: it passes the URL, or, in a `gh api` path, the owner, repository, and number in it, so the read reaches the item even when it lives in another repository. Every other command acting on a repository passes `-R identity.org/identity.repo`: a search, a bare issue or pull request number, and every workflow and workflow-run command. `gh` otherwise picks a repository by its own remote order (an `upstream` remote first), which can differ from the `origin` the workstream is named from. `-R` goes after the command's subcommand words (`gh run rerun <id> -R <org>/<repo>`), because the guard reads the words right after `gh` to decide what a command is. `gh api user` names no repository.
-- **Output.** Ask for JSON with named fields (`--json <fields>`), never `gh`'s human-readable tables, so the result is parsed rather than read.
+- **Output.** Ask for JSON with named fields (`--json <fields>`), never `gh`'s human-readable tables. An operation that has a text form turns those fields into plain text with `--jq` (*Text form*, below).
 - **Failure.** A `gh` command that exits non-zero ends the operation: the role returns `ERROR` with `gh`'s message. When the message says `gh` is not authenticated, the role says the user must run `gh auth login`; it never runs `gh auth` itself. One command has non-zero exits that are results: `gh pr checks` exits 8 when checks are pending, and exits non-zero saying `no checks reported` when there are none, which reads as an empty list. Any other non-zero exit from it is a failure like the rest.
 - **Reads stay reads.** `gh api` reads pass no method other than `GET` (`-X`) and no field (`-f`, `-F`, `--raw-field`, `--field`, `--input`, which switch it to `POST`), and never call `gh api graphql`, which always sends a `POST`.
 - **Text goes in files.** A command that sends text (a body, a comment, a review) takes it from the file a script wrote for it (`--body-file`, `--input`), never inline, so neither quoting nor an agent's copying can change it. A title, which `gh pr create`, `gh pr edit`, and `gh issue create` take only inline (`--title`), comes from its file through `--title "$(<'<title file>')"`: bash and zsh put the file's content there unchanged, whatever quotes or `$` it holds.
-- **Saving a read.** A read whose text a script compares goes to a file in the session scratchpad with `>`, so the text is never printed.
+- **Saving a read.** A read whose text a script compares or the role relies on (an issue, a pull request, a diff, a log) goes to a file in the session scratchpad with `>`, so the text is never printed. What the role relies on it then opens with its file-read tool (spokes design, *Text that arrives shortened*). Short results, such as a login, a SHA, or a list of checks, and the output of the waiting commands are read as printed.
+
+**Text form.** `gh` writes `--json` output to a file as one line, which cannot be read in line ranges. An operation whose result holds a body or comments that a role reads therefore has a text form: the same command with a `--jq` filter that prints the fields as plain text, with the line breaks of the original. The JSON form stays for a read a script compares, because `compare-sent` takes only JSON (protocol design, *`compare-sent`*).
 
 ### `references/issues.md`
 
-- **Read an issue**: `gh issue view <ref> --json number,title,body,state,labels,comments,url`, with `-R <org>/<repo>` when `<ref>` is a bare number, then `gh api --paginate repos/<owner>/<repo>/issues/<number>/timeline` with the owner, repository, and number from the issue's `url`. The timeline's `cross-referenced` and `connected` events name the issues and pull requests linked to it; each is read by its URL, an issue with the command above and a pull request with the one below.
-- **Read a linked or found pull request**: `gh pr view <url> --json number,title,body,state,url`.
+- **Read an issue**: `gh issue view <ref> --json number,title,body,state,labels,comments,url`, with `-R <org>/<repo>` when `<ref>` is a bare number. Its text form prints the number and title, state, labels, and URL, one per line, then the body, then each comment under a line with its author and time:
+
+  ```text
+  --jq '"#\(.number) \(.title)", "state: \(.state)", "labels: \([.labels[].name] | join(", "))", "url: \(.url)", "", .body, (.comments[] | "", "--- comment by \(.author.login), \(.createdAt)", "", .body)'
+  ```
+
+- **An issue's timeline**: `gh api --paginate repos/<owner>/<repo>/issues/<number>/timeline`, with the owner, repository, and number from the issue's `url`, filtered to one line per `cross-referenced` or `connected` event with the event, the URL, and the title of the linked issue or pull request. A `cross-referenced` event holds the linked item in `source.issue`; a `connected` event holds it in `subject`, whose web URL is put together from its repository, type, and number:
+
+  ```text
+  --jq '.[] | select(.event == "cross-referenced" or .event == "connected") | .event as $event | (.source.issue // .subject) | "\($event) \(.html_url // "\(.repository.html_url)/\(if .type == "pull_request" then "pull" else "issues" end)/\(.number)") \(.title)"'
+  ```
+
+  Each linked item is read by its URL, an issue with *Read an issue* and a pull request with the operation below.
+- **Read a linked or found pull request**: `gh pr view <url> --json number,title,body,state,url`, in text form only: the number and title, state, and URL, one per line, then the body:
+
+  ```text
+  --jq '"#\(.number) \(.title)", "state: \(.state)", "url: \(.url)", "", .body'
+  ```
+
 - **Search related issues and pull requests**: `gh issue list -R <org>/<repo> --search '<terms>' --state all --limit 20 --json number,title,state,url` for issues and `gh pr list -R <org>/<repo> --search '<terms>' --state all --limit 20 --json number,title,state,url` for pull requests, with `identity.org`/`identity.repo`. The terms hold no `'`, so the single quotes around them hold.
 - **File an issue**: `gh issue create -R <org>/<repo> --title "$(<'<title file>')" --body-file <file>`, with `identity.org`/`identity.repo`. It prints the new issue's URL.
 - **Comment on an issue**: `gh issue comment <url> --body-file <file>`, with the issue's URL. It prints the new comment's URL.
@@ -63,8 +82,13 @@ It also states the rules every `gh` call shares:
 
 ### `references/pulls.md`
 
-- **Read a pull request**: `gh pr view <ref> --json number,title,body,author,baseRefName,headRefName,headRefOid,files,url`, with `-R <org>/<repo>` when `<ref>` is a bare number.
-- **Its diff**: `gh pr diff <ref>`, with `-R <org>/<repo>` when `<ref>` is a bare number.
+- **Read a pull request**: `gh pr view <ref> --json number,title,body,author,baseRefName,headRefName,headRefOid,files,url`, with `-R <org>/<repo>` when `<ref>` is a bare number. Its text form prints the number and title, author, base, head with the head commit, URL, and changed files, then the body:
+
+  ```text
+  --jq '"#\(.number) \(.title)", "author: \(.author.login)", "base: \(.baseRefName)", "head: \(.headRefName) \(.headRefOid)", "url: \(.url)", "files:", (.files[] | "  \(.path) +\(.additions) -\(.deletions)"), "", .body'
+  ```
+
+- **Its diff**: `gh pr diff <ref>`, with `-R <org>/<repo>` when `<ref>` is a bare number, sent with `>` straight to the file it is kept in.
 - **Its review comments and reviews**: REST reads of `repos/<owner>/<repo>/pulls/<number>/comments` and `.../reviews` with `gh api --paginate --slurp`, the owner, repository, and number taken from the pull request's `url`, merged into one JSON object `{"comments": [...], "reviews": [...]}`.
 - **The authenticated user**: `gh api user --jq .login`.
 - **Find the open pull request from a branch**: `gh pr list -R <org>/<repo> --head <branch> --state open --json number,title,body,url`, with `identity.org`/`identity.repo`.
@@ -94,7 +118,7 @@ Creating, updating, and reviewing a pull request are the file's only writes.
 
 - **Wait for checks to appear**: one shell command that reads the pull request, the runs for the commit, and its other checks every 30 seconds for up to 5 minutes. It stops at the first poll where the commit has a check and none of the expected names is missing, or where the pull request is no longer open. The expected names come from a file in the session scratchpad, one per line, so quoting cannot change them; an empty file expects none.
 - **Wait for checks to finish, in rounds**: one shell command per round that makes the same reads every 30 seconds for up to 9 minutes, within the shell call's 10-minute limit, and stops early when nothing is unfinished, a run is `waiting` or concluded `action_required`, or the pull request is no longer open. Its first line carries the round number, so no two rounds are identical and the guard's duplicate-call breaker never trips. It ends by printing the pull request's state, the runs, and the external checks.
-- **A failed run's failures**: `gh run view <id> -R <org>/<repo> --json jobs`, keeping the failed jobs and their failed steps, and `gh run view <id> -R <org>/<repo> --log-failed`, trimmed to its last 300 lines.
+- **A failed run's failures**: `gh run view <id> -R <org>/<repo> --json jobs`, keeping the failed jobs and their failed steps, and `gh run view <id> -R <org>/<repo> --log-failed`, trimmed to its last 300 lines and saved to a file in the session scratchpad.
 - **Failed runs of a commit**: `gh run list -R <org>/<repo> --commit <sha> --limit 100 --json databaseId,conclusion`, filtered with `--jq` to the `databaseId` of each run concluded `failure`, `timed_out`, `startup_failure`, or `cancelled`, the conclusions the scout counts as failed (scout design, *CI_WATCH*). A run's conclusion is that of its latest attempt, so these are the runs whose latest attempt failed.
 - **Re-run failed jobs**: `gh run rerun <id> -R <org>/<repo> --failed`, the only write in the file.
 
@@ -117,6 +141,7 @@ A role that uses `forge-github-gh` preloads it through its agent profile's `skil
 | Repository each `gh` call names | An item known by its URL by that URL; every other command `-R identity.org/identity.repo` | `identity.org`/`identity.repo` in every call; the repository `gh` resolves (`{owner}/{repo}`, bare numbers, no `-R`) | `gh` resolves an `upstream` remote before `origin`, so a command naming no repository can reach the wrong one. Linked items can live in other repositories, so only an item's URL always names the item that was read. A command with no URL (a search, a bare number, a workflow run) concerns the workstream's repository, the one its issues are filed in and named from. |
 | Helper scripts | None | A script that merges review comments and reviews, or waits for checks | Each read is one `gh` command or a short pipeline; a script would be one more thing to install and test for no check a script makes better. |
 | Finding an issue a role filed earlier | `gh issue list` over the repository's latest 100 issues, filtered with `--jq` on the marker | `gh issue list --search` or `gh search issues` for the marker text | A search goes through GitHub's search index, which can trail behind an issue filed moments before, so the read meant to stop a second send would miss the first. An earlier send outside the latest 100 issues is not found; a send moments old always is. |
+| Reading long text | A text form of the operation, saved to a file | The JSON saved to a file; the JSON printed; a helper script that formats it | Saved JSON is one long line, so an agent cannot read it in parts, and printed output can reach it shortened. A `--jq` filter needs no script to install. |
 | Passing a title | `"$(<'<title file>')"`, from a file a script wrote | Typed inline in single quotes; `"$(cat <file>)"`; `gh api` with a JSON payload | `gh pr create`, `gh pr edit`, and `gh issue create` take a title only inline, and a typed title can differ from the approved one. A tool that rewrites shell commands can replace `cat` with a command that shortens its output; `$(<file)` runs no command. A `gh api` write would be a different command for the guard to classify, for one field. |
 
 ## Open Questions & Future Decisions
