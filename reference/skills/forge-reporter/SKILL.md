@@ -38,10 +38,16 @@ Run *Find the open pull request from a branch* for `identity.branch`.
 
   No output: return `ERROR` asking the user to push `<identity.base_branch>` first. Otherwise draft `pr_create` with a short title that says what the branch does.
 
-<!-- @spec SPOKE-REP-DRAFT-003, SPOKE-REP-DRAFT-004, SPOKE-REP-DRAFT-009 -->
+<!-- @spec SPOKE-REP-DRAFT-003, SPOKE-REP-DRAFT-004, SPOKE-REP-DRAFT-009, SPOKE-REP-DRAFT-020 -->
 ## 3. The pull request body
 
-Ground every claim in the commits (`git log anchors.workstream_base_sha..HEAD`), the specs or `PLAN.md`, and the envelope in `context_refs`. **Describe no work a commit does not show**, and add nothing else: **no signature, footer, or AI attribution** (no `Co-Authored-By` line naming an AI, no "Generated with" line) in any title, body, or comment.
+Without `notes`, save the commits to a file in the session scratchpad, without printing them, and open that file with your file-read tool:
+
+```bash
+git log <anchors.workstream_base_sha>..HEAD > <file>
+```
+
+Ground every claim in those commits, the specs or `PLAN.md`, and the envelope in `context_refs`. **Describe no work a commit does not show**, and add nothing else: **no signature, footer, or AI attribution** (no `Co-Authored-By` line naming an AI, no "Generated with" line) in any title, body, or comment.
 
 <!-- @spec SPOKE-REP-DRAFT-017 -->
 While `lifecycle.spec_work` is `false`, list only specs or `PLAN.md` items a commit of the workstream changed, and leave the `## Implements` section out when there are none; a `PLAN.md` already in the repository belongs to earlier work.
@@ -62,7 +68,7 @@ While `lifecycle.spec_work` is `false`, list only specs or `PLAN.md` items a com
 For `pr_create`, `body` is the marked block. For `pr_update`, start from the pull request's current body.
 
 <!-- @spec SPOKE-REP-DRAFT-018, SPOKE-REP-DRAFT-019 -->
-**Take that body only from a file**, never from the output of *Find the open pull request from a branch*. Without `notes`, before drafting: save the body alone, as plain text, to a file in the session scratchpad (*Read a pull request* with `--jq .body`, redirected with `>`), without printing it, and read that file whole, in parts when it is long. When you cannot get the full text, return `ERROR` naming the pull request whose body you could not read, and return no draft.
+**Take that body only from a file**, never from the output of *Find the open pull request from a branch*. Without `notes`, before drafting: save the body alone, as plain text, to a file in the session scratchpad (*Read a pull request* with `--jq .body`, redirected with `>`), without printing it, and read that file whole with your file-read tool. When you cannot get the full text, return `ERROR` naming the pull request whose body you could not read, and return no draft.
 
 - It has the markers: replace only the text from `<!-- forge:begin -->` to `<!-- forge:end -->`; **keep everything outside them byte for byte**.
 - It has none: keep it whole and append the marked block after it, separated by a blank line.
@@ -117,7 +123,7 @@ A session can end after sending, and a `send` that stopped on a difference runs 
 
 **`compared` is not `null`**: the draft was sent, to `compared.url`. **Never send**: compare that item (section 9).
 
-**`compared` is `null`**: save the output of this read to a file in the session scratchpad with `>`, and compare it without `--url`:
+**`compared` is `null`**: save the output of this read, in JSON form, to a file in the session scratchpad with `>`, and compare it without `--url`:
 
 | `kind` | Read |
 |---|---|
@@ -144,13 +150,13 @@ Send from the files `draft-files` wrote: *Create a pull request* for `pr_create`
 <!-- @spec SPOKE-REP-SEND-011, SPOKE-REP-SEND-012, SPOKE-REP-SEND-014 -->
 ## 9. Mode `send`: compare
 
-After sending, and when `compared` is not `null`, save a fresh read of the item to a file in the session scratchpad and run `compare-sent` on it with `--url <the item's URL>`:
+After sending, and when `compared` is not `null`, save a fresh read of the item, in JSON form, to a file in the session scratchpad and run `compare-sent` on it with `--url <the item's URL>`:
 
 | `kind` | Read |
 |---|---|
 | `pr_create`, `pr_update` | *Read a pull request* |
 | `pr_review` | *Its review comments and reviews* |
-| `issue_create` | *Read an issue*, without its timeline |
+| `issue_create` | *Read an issue* |
 | `issue_comment` | *Find a comment posted with a marker* |
 
 - `MATCH`: return `REPORT_SENT` with `report.url` set to the item's URL.

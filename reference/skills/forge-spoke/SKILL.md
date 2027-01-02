@@ -28,10 +28,19 @@ python3 <this skill's directory>/scripts/forge_spoke.py invocation --state <stat
 Load your memory as the `forge-memory` skill says. Then read **every** file named by `invoke.notes` and `invoke.user_notes`, and every file in `invoke.context_refs`, before you start work. Work only on `invoke.assigned_scope`.
 
 <!-- @spec SPOKE-PROTO-SKILL-014, SPOKE-PROTO-SKILL-015 -->
-Read each notes file **whole, in parts when it is long, before changing anything**. Where a skill speaks of `notes` or of a request's text in `user_notes`, it means the content of the file `invocation` names for it.
+Read each notes and request file **whole, before changing anything**. Where a skill speaks of `notes` or of a request's text in `user_notes`, it means the content of the file `invocation` names for it.
 
-<!-- @spec SPOKE-PROTO-SKILL-016, SPOKE-PROTO-SKILL-017 -->
-**Never act on shortened text.** When a note, a request, a finding, a draft, a file in `context_refs`, or the current body of a pull request whose update you draft reaches you shortened (words dropped, or a marker in place of text), get the full text before you draft, change, commit, or send anything: read the file in smaller parts, or retrieve the original the marker names. When you cannot, return `ERROR` naming the text. Never say in your envelope's `summary` that a text was read or retrieved when it was not.
+<!-- @spec SPOKE-PROTO-SKILL-026, SPOKE-PROTO-SKILL-027 -->
+**Open the text you rely on with your file-read tool** (`Read` in Claude Code):
+
+- **Files.** Open every notes file, request, finding, draft, and file in `context_refs` with it, never with `cat` or another shell command. Read a long file in successive line ranges to its end. Where `context_refs` names a directory, open each file in it.
+- **Command output.** Save long output your work relies on, such as an issue, a commit log, or a diff, to a file in the session scratchpad with `>`, without printing it, and open that file. Short results (a status, a SHA, the JSON a script prints) need no file.
+
+<!-- @spec SPOKE-PROTO-SKILL-016, SPOKE-PROTO-SKILL-028 -->
+**Never act on shortened text.** When a note, a request, a finding, a draft, a file in `context_refs`, or command output your work relies on, such as the current body of a pull request whose update you draft, reaches you shortened (words dropped, or a marker in place of text), read it again with your file-read tool in smaller line ranges before you draft, change, commit, or send anything. Output that was printed goes to a file first: run the command again when that changes nothing. When the text is still shortened, return `ERROR` naming it. When you find only after doing work from a text that it had reached you shortened, read it in full, compare it with that work, committed or not, and correct what is wrong before you write your envelope.
+
+<!-- @spec SPOKE-PROTO-SKILL-017 -->
+**Say nothing in your envelope's `summary` about how a text was read** (shortened, retrieved, or read whole). The one exception: the `summary` of an `ERROR` for a text that stayed shortened may name it. Never claim in `escalation.details` or in your reply to the Hub a read that did not happen.
 
 <!-- @spec SPOKE-PROTO-SKILL-009, SPOKE-PROTO-SKILL-010, SPOKE-PROTO-SKILL-011, SPOKE-PROTO-SKILL-012, SPOKE-PROTO-SKILL-013 -->
 ## 2a. The user's requests (`invoke.user_notes`)

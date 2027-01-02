@@ -109,7 +109,7 @@ The expected check names are in `<scratchpad>/expected-checks.txt`, one per line
   ```
 
 <!-- @spec GH-CI-005 -->
-- **A failed run's failures**: `gh run view <id> -R <org>/<repo> --json jobs`, keeping the failed jobs and their failed steps (`--jq '.jobs[] | select(.conclusion == "failure") | {name, steps: [.steps[] | select(.conclusion == "failure") | .name]}'`), and `gh run view <id> -R <org>/<repo> --log-failed | tail -n 300`.
+- **A failed run's failures**: `gh run view <id> -R <org>/<repo> --json jobs`, keeping the failed jobs and their failed steps (`--jq '.jobs[] | select(.conclusion == "failure") | {name, steps: [.steps[] | select(.conclusion == "failure") | .name]}'`), and `gh run view <id> -R <org>/<repo> --log-failed | tail -n 300 > <scratchpad>/run-<id>.log`, which saves the log without printing it.
 
 <!-- @spec GH-CI-008 -->
 - **Failed runs of a commit**: `gh run list -R <org>/<repo> --commit <sha> --limit 100 --json databaseId,conclusion --jq '.[] | select(.conclusion | IN("failure","timed_out","startup_failure","cancelled")) | .databaseId'`.
