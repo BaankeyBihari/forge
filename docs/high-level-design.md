@@ -65,8 +65,10 @@ A line is **human-authored** when `git blame` attributes its current content to 
 
 The user can add notes to an answer at a pause: a test to add, a constraint to keep, a reason for sending work back. The router passes them on in the invocation it writes for each dispatch, the only place an agent takes work from:
 
-- Notes that send work back, or that come with a decision on a blocker, go with the work that answer starts.
+- Notes that send work back, that come with a decision on a blocker, or that answer an agent's error go with the work that answer starts.
 - Notes given while approving the shaping, a planning stage, or the finished plan, or while continuing from an edit pause, become the **user's requests**. They stay with the workstream to its end and go to every later dispatch; where two conflict, the later one holds.
+
+An agent that cannot do its job returns an error, and the workstream pauses until the user has that agent run again. When the error needs a choice only the user can make, the choice goes with that answer as notes.
 
 Notes are never dropped silently. When no agent that could act on them would follow an answer, the answer is refused with a message saying what to do instead, and the pause stays. A dispatch that runs again, after an agent's error or after drift, carries the notes, context files, and agent mode of the one it replaces.
 
