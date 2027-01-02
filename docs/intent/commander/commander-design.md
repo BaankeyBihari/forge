@@ -237,7 +237,7 @@ Pauses fall into three groups:
 
 | Group | Pauses | Commander does |
 |---|---|---|
-| Questions | `plan_approval`, `council_signoff`, `findings_signoff`, `human_code_approval`, `publish_approval`, `report_approval`, `promotion`, `ci_none`, `dirty_tree`, `attempt_limit` | Asks with `AskUserQuestion`, then routes the answer |
+| Questions | `plan_approval`, `council_signoff`, `findings_signoff`, `human_code_approval`, `publish_approval`, `report_approval`, `promotion`, `ci_none`, `agent_error`, `dirty_tree`, `attempt_limit` | Asks with `AskUserQuestion`, then routes the answer |
 | Outside work | `edit_window`, `manual_merge` | Shows the question and what to do (edit and commit; merge the branch), then ends its turn. A later message saying the work is done, or `/forge`, answers it; any other message is handled normally and the pause stays |
 | Not yet | Any pause that routing an answer returns again with the same kind (`publish_approval` after `hold`, which carries no `refused`; `manual_merge` before the merge), except `publish_approval` whose payload has `refused` | Shows the router's question and ends its turn |
 | Refused publish | `publish_approval` whose payload has `refused` (the publisher's reason) | Asks it like any `publish_approval`, showing the reason; the choices follow the pause's `no_origin` |
@@ -263,6 +263,7 @@ When the user asks an agent for something while no pause can carry it (a subagen
 | `promotion` | Shows the pause's question, which names `lifecycle.report_url`, the issue filed or the comment posted. Two choices: `promote` (close this study and start a build workstream for the issue with the proposal as its task) and `close` |
 | `human_code_approval` | The paths and line ranges are shown; reject asks for notes |
 | `dirty_tree` | `checkpoint`: the Commander commits every change as `wip(user): partial implementation` with no Forge trailers; `stash`: see *Stashing*. When `git status --porcelain` in the workstream worktree prints nothing at answer time, it runs neither command and routes the answer; the router re-checks the tree on the same call. When the git command fails, it reports git's message and asks again without routing. In an idea or triage workstream `stash` is the only choice, since a checkpoint would commit on the detached `HEAD` |
+| `agent_error` | The pause's question, which carries the agent's error, is shown whole. Three choices: retry; retry with notes, which asks for the notes; and leave it. The first two send `retry`. Leave it routes nothing: the Commander says that `/forge` shows the pause again and ends the loop |
 | Any other | The router's options, as labels, verbatim |
 
 ### Stashing
@@ -291,7 +292,7 @@ resolve_state.py promote --workstream <slug> --worktree-root .claude/worktrees -
 | A usage error (exit `2`, such as a `proposal.md` that cannot be read) | Reports the message; the study stays open; stops |
 | `WORKTREE_DIRTY`, `NOT_HOLDER`, or `STATE_INVALID` with `workstream`: the build workstream was created, the study's close failed | Reports git's message, releases the build workstream's lock so the session never holds two, and says `/forge <study>` finishes the promotion. `DUPLICATE` and `STATE_EXISTS` also carry `workstream`, naming the open workstream; they are `new` statuses, above |
 
-Stops in these flows, such as `WORKTREE_MOVED` (a commit in the detached worktree) and `AGENT_ERROR`, are reported with their detail like any other stop.
+Stops in these flows, such as `WORKTREE_MOVED` (a commit in the detached worktree), are reported with their detail like any other stop, and an agent's `ERROR` is asked as `agent_error`, as in any other flow.
 
 ### Memory
 
@@ -310,6 +311,7 @@ The Commander writes `hub` and `shared` memory entries at the points the forge-m
 | Resume confirmation | Show the brief and ask before routing | Route immediately | Resuming may come days later; the user should see where things stand before an agent runs. |
 | Envelope left by a crashed session | Applied on resume before anything else | Route with no event, which re-dispatches the spoke | The spoke's work is done and its envelope on disk; re-dispatching repeats it. |
 | Pauses that wait on outside work | End the turn; the next message answers | Keep the session blocked in a question until the user is done | The user edits code or merges a branch outside the conversation; a blocked question invites answering before the work is done, and a "not yet" answer would otherwise be asked again at once. |
+| Choices at `agent_error` | Retry, retry with notes, and leave it, where leaving sends nothing | The router's one option alone; a `stop` answer sent to the router | The question tool needs at least two choices, and the user may have to fix something first, such as signing in to `gh`. The router keeps the pause until it is answered, so leaving it needs no event. |
 | Kill switch location | Main worktree root or the workstream worktree root | The worktree root only | Users create the file where they work, usually the main checkout; one file there stops every workstream. |
 | Kill switch timing | Checked by the router first on every call | Checked by the Commander before each router call; checked before each dispatch | Stopping before any question means one rule covers every path, including the dirty-tree pause the file itself causes; in a script it needs no shell command the harness may refuse in a worktree session. |
 | Typed stop and resume | `forge_hub.py stop` and `resume` manage the kill-switch file | The user creates and deletes the file by hand | The user does not need to know the path, and the scripts find the main worktree's root without a shell command the harness may refuse. |

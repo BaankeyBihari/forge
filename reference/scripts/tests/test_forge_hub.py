@@ -791,3 +791,20 @@ def test_answer_with_notes_and_invalid_choice_writes_the_event_for_the_router(wo
     out = ok(answer(workstream, *choice, "--notes-file", notes))
     event = json.loads(Path(out["event_path"]).read_text())
     assert event["decision"] == choice[1] and event["notes"] == "some notes"
+
+
+# @spec ROUTE-NOTE-014, CMD-ANS-004
+@pytest.mark.parametrize("agent, mode, status", [("forge-publisher", "push", "NOTES_REFUSED"),
+                                                 ("forge-dev", "full", "OK")])
+def test_answer_with_notes_at_agent_error(workstream, tmp_path, agent, mode, status):
+    payload = {"agent": agent, "mode": mode, "details": "boom"}
+    patch_state(workstream, lifecycle={"awaiting": {"kind": "agent_error", "payload": payload}})
+    notes = tmp_path / "notes.txt"
+    notes.write_text("use the other remote")
+    out = answer(workstream, "--decision", "retry", "--notes-file", notes)
+    if status == "NOTES_REFUSED":
+        assert "without notes" in ok(out, status)["detail"]
+        assert not list(envelopes(workstream).glob("answer-*"))
+    else:
+        event = json.loads(Path(ok(out)["event_path"]).read_text())
+        assert event["awaiting"] == "agent_error" and event["notes"] == "use the other remote"

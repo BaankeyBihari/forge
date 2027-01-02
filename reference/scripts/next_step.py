@@ -103,6 +103,7 @@ PAUSES = {
     "findings_signoff": (["approve"], "Review findings route to the planner or spec writer. Approve the repairs?"),
     "human_code_approval": (["approve", "reject"], "An agent asks to change human-authored lines. Approve?"),
     "dirty_tree": (["checkpoint", "stash"], "The working tree has uncommitted changes. Checkpoint or stash them."),
+    "agent_error": (["retry"], "An agent returned ERROR. Retry?"),
     "attempt_limit": (["retry", "stop"], "This step has repeated three times. Retry or stop?"),
     "promotion": (["promote", "close"], "The report is filed. Promote the proposal to a build workstream, or close?"),
 }
@@ -272,10 +273,13 @@ def stage_for(ctx, phase):
 # @spec ROUTE-LIMIT-001, ROUTE-LIMIT-002, ROUTE-LIMIT-006, ROUTE-BLK-004, ROUTE-BLK-015
 # @spec ROUTE-DISP-005, ROUTE-DISP-006, ROUTE-DISP-007, ROUTE-DRIFT-008, ROUTE-BUILD-033, ROUTE-BLK-021
 # @spec ROUTE-DISP-009, ROUTE-IDEA-003, ROUTE-IDEA-005, ROUTE-IDEA-006, ROUTE-IDEA-024, ROUTE-IDEA-026
-# @spec ROUTE-IDEA-025, ROUTE-IDEA-027
+# @spec ROUTE-IDEA-025, ROUTE-IDEA-027, ROUTE-ERR-003
 def dispatch(ctx, phase, opts):
     head = ctx.head()
     if phase == "REVIEW_INTERNAL" and ctx.anchors.get("verifier_pass_sha") != head:
+        if opts.get("notes"):  # only a retry gives a review notes; keep them for what follows
+            ctx.lc.setdefault("user_notes", []).append(
+                {"awaiting": "agent_error", "phase": phase, "text": opts["notes"]})
         phase, opts = "VERIFY_FINAL", {k: v for k, v in opts.items() if k == "user_caused"}
     if phase == "PUBLISH" and not (ctx.anchors.get("verifier_pass_sha") == ctx.anchors.get("reviewer_pass_sha")
                                    == head):
@@ -607,6 +611,7 @@ def record_scope(ctx, env):
 # @spec ROUTE-BUILD-032, ROUTE-PR-002, ROUTE-PR-003, ROUTE-BLK-005, ROUTE-BLK-006, ROUTE-BLK-016, ROUTE-HC-001
 # @spec ROUTE-BLK-028, ROUTE-SHAPE-016
 # @spec ROUTE-BLK-018, ROUTE-BLK-024, ROUTE-BUILD-034, ROUTE-BUILD-035, ROUTE-ENV-013, ROUTE-IDEA-002
+# @spec ROUTE-ENV-018, ROUTE-ENV-019
 # @spec ROUTE-IDEA-004, ROUTE-IDEA-010
 def apply_result(ctx, env):
     d = ctx.lc.get("dispatched")
@@ -623,15 +628,18 @@ def apply_result(ctx, env):
     phase, status, agent = ctx.lc["current_phase"], env["status"], d["agent"]
     ctx.lc["last_agent"], ctx.lc["last_status"] = agent, status
     escalation = env.get("escalation") or {}
-    if status == "ERROR":
-        ctx.lc["dispatched"] = None
-        return stop("AGENT_ERROR", escalation.get("details", ""))
     record_commits(ctx, env)
     ctx.lc["dispatched"] = None
     if status in ("PUBLISHED", "PR_REVIEW_READY", "PROPOSAL_READY", "REPORT_DRAFTED"):
         ctx.lc["report_input"] = str(ctx.sd / "envelopes" / f"{d['dispatch_id']}.json")
     if agent in BUILDERS:
         ctx.anchors["last_known_head_sha"] = env["head_sha"]
+    if status == "ERROR":
+        details = escalation.get("details")
+        if not (isinstance(details, str) and details):
+            details = env.get("summary", "")
+        return pause("agent_error", phase, {"agent": agent, "mode": d.get("mode"), "details": details},
+                     question=f"{agent} returned ERROR in {phase}. Retry, with notes if it needs any?\n{details}")
     pass_no = ctx.lc.get("pass")
 
     if status in BLOCKER_KINDS:
@@ -874,7 +882,7 @@ def answer_problem(state, decision, option):
 
 
 # @spec ROUTE-NOTE-005, ROUTE-NOTE-006, ROUTE-NOTE-007, ROUTE-NOTE-008, ROUTE-NOTE-009, ROUTE-NOTE-010
-# @spec ROUTE-NOTE-013
+# @spec ROUTE-NOTE-013, ROUTE-NOTE-014
 def notes_refusal(state, decision, option=None):
     """The refusal message notes given with this answer to the pending pause would meet, or None."""
     awaiting = state["lifecycle"].get("awaiting")
@@ -899,6 +907,10 @@ def notes_refusal(state, decision, option=None):
     elif kind == "human_code_approval":
         if decision == "approve" and "gate_findings" in payload:
             return plain
+    elif kind == "agent_error":  # these publish, send the approved draft, or watch
+        if payload["agent"] == "forge-publisher" or (payload["agent"], payload["mode"]) in (
+                ("forge-reporter", "send"), ("forge-scout", "CI_WATCH"), ("forge-scout", "CI_RERUN")):
+            return plain
     elif kind != "findings_signoff":
         return plain
     return None
@@ -906,7 +918,8 @@ def notes_refusal(state, decision, option=None):
 
 # @spec ROUTE-PAUSE-002, ROUTE-BUILD-006, ROUTE-BUILD-022, ROUTE-BUILD-025, ROUTE-BLK-007, ROUTE-BLK-008
 # @spec ROUTE-HC-002, ROUTE-HC-003, ROUTE-DRIFT-006, ROUTE-LIMIT-005, ROUTE-DISP-008, ROUTE-BUILD-005
-# @spec ROUTE-BUILD-036, ROUTE-BUILD-037, ROUTE-BLK-022, ROUTE-SHAPE-011
+# @spec ROUTE-BUILD-036, ROUTE-BUILD-037, ROUTE-BLK-022, ROUTE-SHAPE-011, ROUTE-ERR-001, ROUTE-ERR-002
+# @spec ROUTE-ERR-004
 def apply_user(ctx, event):
     awaiting = ctx.lc.get("awaiting")
     if not awaiting or event.get("awaiting") != awaiting["kind"]:
@@ -1008,6 +1021,15 @@ def apply_user(ctx, event):
         if payload["phase"] == "REPAIR":
             ctx.lc["repair_queue"][0]["notes"] = new_notes  # the REPAIR dispatch reads the queue head's notes
         return goto(payload["phase"], notes=new_notes, context_refs=prior_refs, **user)
+    if kind == "agent_error":
+        if phase == "REPAIR":  # REPAIR reads the queue head's notes
+            if notes:
+                head = ctx.lc["repair_queue"][0]
+                head["notes"] = join_notes(head.get("notes"), notes)
+            return goto(phase, **user)
+        opts = invocation_opts(phase, ctx.lc["invoke"])
+        opts["notes"] = join_notes(opts.get("notes"), notes)
+        return goto(phase, **opts, **user)
     if kind == "dirty_tree":
         pending = payload["pending"]
         return goto(pending["phase"], **{**pending["opts"], **user})
@@ -1107,7 +1129,7 @@ def lacks_pause(ctx, mode):
 
 
 # @spec ROUTE-MODE-001, ROUTE-MODE-002, ROUTE-MODE-003, ROUTE-MODE-004, ROUTE-MODE-005, ROUTE-MODE-006
-# @spec ROUTE-MODE-009, ROUTE-SHAPE-013
+# @spec ROUTE-MODE-009, ROUTE-SHAPE-013, ROUTE-ERR-005
 def apply_mode(ctx, mode):
     if mode not in MODES or ctx.lc.get("current_phase") == "DONE":
         return stop("EVENT_INVALID", f"mode {mode!r} is not one of {', '.join(MODES)}"

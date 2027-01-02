@@ -148,10 +148,10 @@ Write your result envelope to <state dir>/envelopes/<invoke.dispatch_id>.json.
 | `ENVELOPE_UNREADABLE` | Section 6 |
 | `STATE_INVALID` | Report `detail`. Stop |
 
-<!-- @spec CMD-PAUSE-001, CMD-PAUSE-002, CMD-PAUSE-003, CMD-PAUSE-004 -->
+<!-- @spec CMD-PAUSE-001, CMD-PAUSE-002, CMD-PAUSE-003, CMD-PAUSE-004, CMD-PAUSE-022, CMD-PAUSE-023 -->
 ## 5. Pauses
 
-**Questions** — `plan_approval`, `council_signoff`, `findings_signoff`, `human_code_approval`, `publish_approval`, `report_approval`, `promotion`, `ci_none`, `dirty_tree`, `attempt_limit`: ask with `AskUserQuestion`, showing `question` and the files in `context_refs` that matter, then route the answer.
+**Questions** — `plan_approval`, `council_signoff`, `findings_signoff`, `human_code_approval`, `publish_approval`, `report_approval`, `promotion`, `ci_none`, `agent_error`, `dirty_tree`, `attempt_limit`: ask with `AskUserQuestion`, showing `question` and the files in `context_refs` that matter, then route the answer.
 
 **Outside work** — `edit_window`, `manual_merge`: show `question` and what to do (make edits and commit them; merge the branch into its base yourself). Do not ask. End your turn. A later message saying the work is done, or `/forge`, answers it with `continue` or `done`; any other message is handled normally and the pause stays.
 
@@ -180,6 +180,7 @@ Write the user's notes to a file in the session scratchpad with your file-write 
 | `report_approval` | Show the drafted text from the `report` of the envelope in `context_refs` whole: `title` and `body` for an issue, the target `issue` and `body` for a comment, the pull request or review fields otherwise. In an idea or triage workstream offer `approve` (send the draft), `revise` (the reporter rewords it), and `replan` (the planner reworks the proposal, then a new draft follows) |
 | `promotion` | Show the pause's `question`, which names `lifecycle.report_url`, as the issue filed or comment posted. Offer `promote` (close the study and start a build workstream for the issue with the proposal as its task) and `close` |
 | `human_code_approval` | Show the paths and line ranges. `reject` asks for notes first |
+| `agent_error` | Show the pause's `question`, which carries the agent's error, whole. Three choices: retry (`retry` without notes), retry with notes (ask for the notes, then `retry` with them), and leave it. Leave it routes nothing: say that `/forge` shows the pause again, and end the loop |
 | `dirty_tree` | In an idea or triage workstream offer `stash` as the only choice. `checkpoint`: in the workstream worktree run `git add -A && git commit -m "wip(user): partial implementation"` (no Forge trailers). `stash`: in the worktree run `git stash push -u -m "forge:<workstream>"`, then `git stash list --format='%H %gs'`, take the first entry whose subject ends in `: forge:<workstream>`, report its SHA, and say `git stash apply <sha>` restores it. Never run `git stash pop`, `apply`, or `drop`. If `git status --porcelain` there prints nothing, run neither; just answer. If git fails, report git's message and ask again without routing. Then answer with the choice |
 | Any other | The router's `options` as labels, verbatim |
 

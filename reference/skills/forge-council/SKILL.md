@@ -23,7 +23,7 @@ Before convening anyone, read:
 2. every file it names and every other file in `context_refs`;
 3. the repository code the blocker concerns.
 
-Then frame the question in **two or three sentences**, saying what each possible answer would change. When `notes` is set, the user rejected an earlier ruling for this blocker: **weigh their reasons** in the question and in the options.
+Then frame the question in **two or three sentences**, saying what each possible answer would change. When `notes` is set, it holds the user's reasons for rejecting an earlier ruling on this blocker, their text with a retry after the council returned `ERROR`, or both: **weigh all of it** in the question and in the options, and take it as a rejection only where the text says so.
 
 <!-- @spec SPOKE-COUNCIL-PROC-003, SPOKE-COUNCIL-PROC-004 -->
 ## 3. Convene the panel
