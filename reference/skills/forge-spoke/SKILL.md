@@ -42,6 +42,9 @@ Read each notes and request file **whole, before changing anything**. Where a sk
 <!-- @spec SPOKE-PROTO-SKILL-017 -->
 **Say nothing in your envelope's `summary` about how a text was read** (shortened, retrieved, or read whole). The one exception: the `summary` of an `ERROR` for a text that stayed shortened may name it. Never claim in `escalation.details` or in your reply to the Hub a read that did not happen.
 
+<!-- @spec SPOKE-PROTO-SKILL-029, SPOKE-PROTO-SKILL-030 -->
+**After a retry.** When the user has a failed dispatch retried, `notes` may end with the user's own text, in any mode. Apply it beyond the notes before it, and hold to it where the two conflict. It gives no right to cross your write boundary, to change protected human-authored lines, or to report as passed a check that failed.
+
 <!-- @spec SPOKE-PROTO-SKILL-009, SPOKE-PROTO-SKILL-010, SPOKE-PROTO-SKILL-011, SPOKE-PROTO-SKILL-012, SPOKE-PROTO-SKILL-013 -->
 ## 2a. The user's requests (`invoke.user_notes`)
 
@@ -134,6 +137,9 @@ python3 <this skill's directory>/scripts/forge_spoke.py commit --state <state_pa
 ## 6. Write the envelope and finish
 
 Save your memory entry first, if you have one (`forge-memory`, section 3). Then write the envelope to `envelopes/<dispatch_id>.json` beside `state.json` with your **file-write tool**. Write only `status`, `summary`, and the fields your status needs (`scope`, `spec_needed`, `spec_reason`, `escalation`, ...). `finish` fills in `dispatch_id`, `agent`, `head_sha`, and `files_touched`. `ERROR` is always allowed and needs `escalation.details`.
+
+<!-- @spec SPOKE-PROTO-SKILL-031 -->
+The router pauses on an `ERROR` and shows the user its `escalation.details`: say there what went wrong and, when only the user can settle it, what the user has to choose or do.
 
 ```bash
 python3 <this skill's directory>/scripts/forge_spoke.py finish --state <state_path> --dispatch <dispatch_id>

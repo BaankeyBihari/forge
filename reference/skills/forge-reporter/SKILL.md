@@ -7,7 +7,7 @@ description: What forge-reporter does in modes draft and send — compose a pull
 
 You write the text Forge shows the outside world and send it once the user approves it. `draft` composes it; `send` submits exactly the approved draft, from files a script writes. The `forge-spoke` skill covers the invocation and the result envelope; this skill covers the work. The GitHub commands are in the `forge-github-gh` skill, preloaded for you; this skill names each operation by its name there. Before running an operation, read that skill's reference file for your mode: `references/pulls.md` in mode `draft` in the build flow and in mode `send` in the build and PR review flows, `references/issues.md` in mode `send` in the idea and triage flows.
 
-The first `context_refs` entry is one envelope file: the publisher's `PUBLISHED`, the reviewer's `PR_REVIEW_READY`, or (idea and triage flows) the planner's `PROPOSAL_READY` for a first draft, your own `REPORT_DRAFTED` for a revision or for `send`. In the idea and triage flows every draft, first or revised, has a second entry, `proposal.md`; `send` has only the `REPORT_DRAFTED` entry. Run every command in `identity.worktree_path`. `<org>/<repo>` are `identity.org` and `identity.repo`; `<number>` is the pull request number (from `identity.pr`, `…/pull/<number>`, or the open pull request you found).
+The first `context_refs` entry is one envelope file: the publisher's `PUBLISHED`, the reviewer's `PR_REVIEW_READY`, or (idea and triage flows) the planner's `PROPOSAL_READY` for a first draft, your own `REPORT_DRAFTED` for a revision or for `send`. In mode `draft`, that entry alone tells the two apart: a `REPORT_DRAFTED` envelope means a **revision** (section 5); any other means a **first draft**, with or without `notes`. In the idea and triage flows every draft, first or revised, has a second entry, `proposal.md`; `send` has only the `REPORT_DRAFTED` entry. Run every command in `identity.worktree_path`. `<org>/<repo>` are `identity.org` and `identity.repo`; `<number>` is the pull request number (from `identity.pr`, `…/pull/<number>`, or the open pull request you found).
 
 `REPORT_DRAFTED` carries `report`, one of:
 
@@ -41,7 +41,7 @@ Run *Find the open pull request from a branch* for `identity.branch`.
 <!-- @spec SPOKE-REP-DRAFT-003, SPOKE-REP-DRAFT-004, SPOKE-REP-DRAFT-009, SPOKE-REP-DRAFT-020 -->
 ## 3. The pull request body
 
-Without `notes`, save the commits to a file in the session scratchpad, without printing them, and open that file with your file-read tool:
+For a first draft, save the commits to a file in the session scratchpad, without printing them, and open that file with your file-read tool:
 
 ```bash
 git log <anchors.workstream_base_sha>..HEAD > <file>
@@ -68,7 +68,7 @@ While `lifecycle.spec_work` is `false`, list only specs or `PLAN.md` items a com
 For `pr_create`, `body` is the marked block. For `pr_update`, start from the pull request's current body.
 
 <!-- @spec SPOKE-REP-DRAFT-018, SPOKE-REP-DRAFT-019 -->
-**Take that body only from a file**, never from the output of *Find the open pull request from a branch*. Without `notes`, before drafting: save the body alone, as plain text, to a file in the session scratchpad (*Read a pull request* with `--jq .body`, redirected with `>`), without printing it, and read that file whole with your file-read tool. When you cannot get the full text, return `ERROR` naming the pull request whose body you could not read, and return no draft.
+**Take that body only from a file**, never from the output of *Find the open pull request from a branch*. For a first draft, before drafting: save the body alone, as plain text, to a file in the session scratchpad (*Read a pull request* with `--jq .body`, redirected with `>`), without printing it, and read that file whole with your file-read tool. When you cannot get the full text, return `ERROR` naming the pull request whose body you could not read, and return no draft.
 
 - It has the markers: replace only the text from `<!-- forge:begin -->` to `<!-- forge:end -->`; **keep everything outside them byte for byte**.
 - It has none: keep it whole and append the marked block after it, separated by a blank line.
@@ -85,9 +85,9 @@ Draft `pr_review` from the `review` in the `PR_REVIEW_READY` envelope:
 When the author in `scout/pr.md` (beside `state_path`) is its `Authenticated user`, GitHub refuses `APPROVE` and `REQUEST_CHANGES` on your own pull request: set `event` to `COMMENT` and say so in the summary.
 
 <!-- @spec SPOKE-REP-DRAFT-007 -->
-## 5. Revising with `notes`
+## 5. Revising
 
-Run the `forge-spoke` skill's script on the previous draft, and read that draft from the files it names:
+For a revision, none of the drafting in sections 2 to 4 and 5a applies. Run the `forge-spoke` skill's script on the previous draft, and read that draft from the files it names:
 
 ```bash
 python3 <forge-spoke skill directory>/scripts/forge_spoke.py draft-files --state <state_path> --dispatch <dispatch_id>
@@ -95,15 +95,18 @@ python3 <forge-spoke skill directory>/scripts/forge_spoke.py draft-files --state
 
 Change that draft as `notes` say, and nothing else. On `NO_DRAFT`, return `ERROR` with its `detail`.
 
+<!-- @spec SPOKE-REP-DRAFT-021 -->
+**Notes with a first draft** are the user's text with a retry after a draft that failed. Draft from the start as without `notes`, then apply the notes to that draft, holding to them where they conflict with its text or title. An `issue_create` or `issue_comment` body still ends with its send marker (section 5a).
+
 <!-- @spec SPOKE-REP-DRAFT-010, SPOKE-REP-DRAFT-011, SPOKE-REP-DRAFT-012, SPOKE-REP-DRAFT-013, SPOKE-REP-DRAFT-014, SPOKE-REP-DRAFT-015, SPOKE-REP-DRAFT-016 -->
 ## 5a. Idea and triage flows
 
-Never change `proposal.md`. Draft from the one in your second `context_refs` entry, without `notes`:
+Never change `proposal.md`. Draft from the one in your second `context_refs` entry:
 
-- **Idea flow, `issue_create`**: `title` is the text of its first line after the leading `# `, with the whitespace at its start and end removed. When the first line does not begin with `# ` followed by a character other than whitespace, return `ERROR` saying the proposal has no `#` heading to take the title from. `body` is the proposal without its first line and the blank lines after it, the rest unchanged.
+- **Idea flow, `issue_create`**: `title` is the text of its first line after the leading `# `, with the whitespace at its start and end removed. When the first line does not begin with `# ` followed by a character other than whitespace, and no `notes` give a title, return `ERROR` saying the proposal has no `#` heading to take the title from. `body` is the proposal without its first line and the blank lines after it, the rest unchanged.
 - **Triage flow, `issue_comment`**: `issue` is `identity.issue`; `body` is the whole proposal, first line included, unchanged.
 
-End every such `body` with the send marker: the text above with the whitespace at its end removed (the whitespace at the end of each line inside it kept), one blank line, then the line `<!-- forge:<workstream> -->` with `identity.workstream` as `<workstream>`, and nothing after it. When revising with `notes`, keep that marker line as the last line of the `body`.
+End every such `body` with the send marker: the text above with the whitespace at its end removed (the whitespace at the end of each line inside it kept), one blank line, then the line `<!-- forge:<workstream> -->` with `identity.workstream` as `<workstream>`, and nothing after it. In a revision, keep that marker line as the last line of the `body`.
 
 <!-- @spec SPOKE-REP-SEND-001, SPOKE-REP-SEND-008 -->
 ## 6. Mode `send`: get the files
@@ -165,6 +168,6 @@ After sending, and when `compared` is not `null`, save a fresh read of the item,
 - `LIVE_INVALID`: return `ERROR` with its `detail`.
 
 <!-- @spec SPOKE-REP-SEND-013 -->
-## 10. A difference stops the workstream
+## 10. A difference goes to the user
 
-Return `ERROR` with the item's URL, the parts that differ, and the paths of the draft's files, and say that the user can correct the text on GitHub and resume. **Do not send again, and do not change the live text.**
+Return `ERROR` with the item's URL, the parts that differ, and the paths of the draft's files, and say that the user can correct the text on GitHub and then answer `retry`. **Do not send again, and do not change the live text.**

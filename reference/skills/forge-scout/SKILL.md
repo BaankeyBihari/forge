@@ -101,7 +101,7 @@ Both waits are **one** shell command each, run with a 600000 ms timeout. Both re
 With the pull request open, or none, give no `CI_GREEN`, `CI_FAILED`, or `ERROR` verdict on the checks before the wait for them to appear has ended, even when every check already there has finished.
 
 - `STOP_FORGE` printed: the kill switch is set. **Stop**: end your turn saying which file exists, without running another command; the guard blocks every further call.
-- After **60 minutes** of rounds with checks still unfinished, and the pull request open or none: return `ERROR` naming the runs and external checks still in progress; resuming the workstream watches again.
+- After **60 minutes** of rounds with checks still unfinished, and the pull request open or none: return `ERROR` naming the runs and external checks still in progress; the user's `retry` watches again.
 
 <!-- @spec SPOKE-SCOUT-CI-003, SPOKE-SCOUT-CI-004, SPOKE-SCOUT-CI-005, SPOKE-SCOUT-CI-006, SPOKE-SCOUT-CI-014, SPOKE-SCOUT-CI-016, SPOKE-SCOUT-CI-017 -->
 ## 11. Judge the checks
