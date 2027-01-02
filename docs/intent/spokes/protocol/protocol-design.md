@@ -226,6 +226,7 @@ Preloaded into every spoke, it carries the procedure of the spokes design's *A D
 - Open the files the work relies on with the file-read tool, save long command output to a file and open that, read again in smaller line ranges what still arrives shortened or return `ERROR`, and say nothing in the `summary` about how a text was read (spokes design, *Text that arrives shortened*). The skill says "your file-read tool" and names Claude Code's `Read` only as the example.
 - Carry out the user's requests in `user_notes` that fall to the role, and account for each in the summary (spokes design, *The user's requests*).
 - Apply the user's own text that `notes` may end with after a retry (spokes design, *A retry after an error*).
+- Say in the `escalation.details` of an `ERROR` what went wrong and, when only the user can settle it, what the user has to choose or do (spokes design, *Statuses*).
 - Commit only through `commit`, staging with `git add` first. Never pass trailers by hand.
 - Run tests only as the spokes design's *Running tests* says.
 - Write the envelope's judgment fields with the file-write tool, then run `finish` until `FINISHED`.
