@@ -1129,7 +1129,7 @@ def lacks_pause(ctx, mode):
 
 
 # @spec ROUTE-MODE-001, ROUTE-MODE-002, ROUTE-MODE-003, ROUTE-MODE-004, ROUTE-MODE-005, ROUTE-MODE-006
-# @spec ROUTE-MODE-009, ROUTE-SHAPE-013
+# @spec ROUTE-MODE-009, ROUTE-SHAPE-013, ROUTE-ERR-005
 def apply_mode(ctx, mode):
     if mode not in MODES or ctx.lc.get("current_phase") == "DONE":
         return stop("EVENT_INVALID", f"mode {mode!r} is not one of {', '.join(MODES)}"

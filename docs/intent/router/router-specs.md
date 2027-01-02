@@ -252,7 +252,7 @@ Design: `router-design.md`. Implementation: `reference/scripts/next_step.py`.
 - [x] **ROUTE-ERR-002**: When the user answers `agent_error` with `retry` in `REPAIR`, `next_step.py` shall append the user's `notes`, when the answer carries them, on their own line to the `notes` of the item at the head of `lifecycle.repair_queue`, and dispatch `REPAIR` for that item per ROUTE-BLK-015.
 - [x] **ROUTE-ERR-003**: When ROUTE-GUARD-001 turns a `REVIEW_INTERNAL` dispatch that was to carry `notes` into `VERIFY_FINAL`, `next_step.py` shall append `{awaiting: "agent_error", phase: "REVIEW_INTERNAL", text: <those notes>}` to `lifecycle.user_notes`.
 - [x] **ROUTE-ERR-004**: When a dispatch per ROUTE-ERR-001 or ROUTE-ERR-002 pauses `dirty_tree` instead, `next_step.py` shall, once that pause is answered and the tree is clean, give the same agent mode, `context_refs`, and `notes`, holding the text the user gave with `retry` exactly once, to that dispatch, whether it is made on that call or, when a checkpoint commit is handled as drift, after `RECONCILE` per ROUTE-DRIFT-013.
-- [ ] **ROUTE-ERR-005**: When applying a `mode` event while `lifecycle.awaiting` is an `agent_error`, `next_step.py` shall leave that pause pending.
+- [x] **ROUTE-ERR-005**: When applying a `mode` event while `lifecycle.awaiting` is an `agent_error`, `next_step.py` shall leave that pause pending.
 
 ## Repeated dispatches
 
