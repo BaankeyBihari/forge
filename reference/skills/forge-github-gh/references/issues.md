@@ -1,7 +1,24 @@
 # Issues
 
-- **Read an issue**: `gh issue view <ref> --json number,title,body,state,labels,comments,url`, adding `-R <org>/<repo>` when `<ref>` is a bare number rather than a URL. Then `gh api --paginate repos/<owner>/<repo>/issues/<number>/timeline`, with `<owner>`, `<repo>`, and `<number>` from the issue's `url`. The timeline's `cross-referenced` and `connected` events name the issues and pull requests linked to it. Read each by its URL: an issue as above, a pull request as below.
-- **Read a linked or found pull request**: `gh pr view <url> --json number,title,body,state,url`.
+- **Read an issue**: `gh issue view <ref> --json number,title,body,state,labels,comments,url`, adding `-R <org>/<repo>` when `<ref>` is a bare number rather than a URL. Its text form adds this filter:
+
+  ```text
+  --jq '"#\(.number) \(.title)", "state: \(.state)", "labels: \([.labels[].name] | join(", "))", "url: \(.url)", "", .body, (.comments[] | "", "--- comment by \(.author.login), \(.createdAt)", "", .body)'
+  ```
+
+- **An issue's timeline**: `gh api --paginate repos/<owner>/<repo>/issues/<number>/timeline`, with `<owner>`, `<repo>`, and `<number>` from the issue's `url`. It prints one line per linked issue or pull request, with the event, URL, and title:
+
+  ```text
+  --jq '.[] | select(.event == "cross-referenced" or .event == "connected") | .event as $event | (.source.issue // .subject) | "\($event) \(.html_url // "\(.repository.html_url)/\(if .type == "pull_request" then "pull" else "issues" end)/\(.number)") \(.title)"'
+  ```
+
+  Read each linked item by its URL: an issue with **Read an issue**, a pull request as below.
+- **Read a linked or found pull request**: `gh pr view <url> --json number,title,body,state,url`, in text form only:
+
+  ```text
+  --jq '"#\(.number) \(.title)", "state: \(.state)", "url: \(.url)", "", .body'
+  ```
+
 - **Search related issues**: `gh issue list -R <org>/<repo> --search '<terms>' --state all --limit 20 --json number,title,state,url`.
 - **Search related pull requests**: `gh pr list -R <org>/<repo> --search '<terms>' --state all --limit 20 --json number,title,state,url`.
 - **File an issue**: `gh issue create -R <org>/<repo> --title "$(<'<title file>')" --body-file <file>`. It prints the new issue's URL.

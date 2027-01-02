@@ -1,7 +1,12 @@
 # Pull requests
 
-- **Read a pull request**: `gh pr view <ref> --json number,title,body,author,baseRefName,headRefName,headRefOid,files,url`, adding `-R <org>/<repo>` when `<ref>` is a bare number rather than a URL.
-- **Its diff**: `gh pr diff <ref>`, with `-R <org>/<repo>` when `<ref>` is a bare number.
+- **Read a pull request**: `gh pr view <ref> --json number,title,body,author,baseRefName,headRefName,headRefOid,files,url`, adding `-R <org>/<repo>` when `<ref>` is a bare number rather than a URL. Its text form adds this filter:
+
+  ```text
+  --jq '"#\(.number) \(.title)", "author: \(.author.login)", "base: \(.baseRefName)", "head: \(.headRefName) \(.headRefOid)", "url: \(.url)", "files:", (.files[] | "  \(.path) +\(.additions) -\(.deletions)"), "", .body'
+  ```
+
+- **Its diff**: `gh pr diff <ref>`, with `-R <org>/<repo>` when `<ref>` is a bare number, sent with `>` straight to the file it is kept in.
 - **Its review comments and reviews**: REST reads with `gh api --paginate --slurp` of `repos/<owner>/<repo>/pulls/<number>/comments` and `repos/<owner>/<repo>/pulls/<number>/reviews`, with `<owner>`, `<repo>`, and `<number>` from the pull request's `url`. Save each to a scratchpad file, then merge them into one JSON object `{"comments": [...], "reviews": [...]}`. `--slurp` wraps each page in a list, so flatten one level:
 
   ```bash
