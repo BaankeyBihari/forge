@@ -1112,18 +1112,121 @@ def test_foreign_commit_in_paused_envelope_keeps_anchor(r):
     assert r.state()["anchors"]["verifier_pass_sha"] is None  # the human commit was handled as drift
 
 
+def fail(r, details="boom", **fields):
+    """Fail the outstanding dispatch; the router pauses agent_error."""
+    decision = r.result("ERROR", escalation={"details": details}, **fields)
+    assert pauses(decision, "agent_error"), decision
+    return decision
+
+
+def retry(r, notes=None):
+    """Fail the outstanding dispatch and have the user run it again."""
+    fail(r)
+    return r.user("retry", notes=notes)
+
+
+def forget(r):
+    """Leave nothing outstanding, as a stop that keeps the phase does, so the next call repeats it."""
+    r.patch(lifecycle={"dispatched": None})
+
+
+def error_payload(r):
+    payload = r.state()["lifecycle"]["awaiting"]["payload"]
+    return {k: v for k, v in payload.items() if not k.startswith("_")}
+
+
 # @spec ROUTE-ENV-009
-def test_agent_error_stops(r):
-    r.start()
+@pytest.mark.parametrize("phase, agent, mode", [
+    ("PLAN", "forge-spec-writer", "naive"), ("RECON", "forge-scout", "PRE_PLAN"), ("DEV_FULL", "forge-dev", "full"),
+    ("VERIFY_FINAL", "forge-verifier", "VERIFY_FINAL"), ("COUNCIL", "forge-council", "TESTS_FAILED"),
+    ("REPAIR", "forge-dev", "repair"), ("PUBLISH", "forge-publisher", "push"), ("REPORT", "forge-reporter", "draft"),
+    ("CI_WATCH", "forge-scout", "CI_WATCH"), ("PR_REVIEW", "forge-reviewer", "external_pr"),
+])
+def test_agent_error_pauses_in_its_phase(r, phase, agent, mode):
+    if phase == "COUNCIL":
+        raise_blocker(r, "TESTS_FAILED", "VERIFY_FINAL")
+    elif phase == "REPAIR":
+        place(r, "REPAIR", "forge-dev")
+    elif phase == "PUBLISH":
+        at_publish(r, "push")
+    elif phase == "REPORT":
+        at_report(r)
+    elif phase == "PR_REVIEW":
+        r.patch(identity={"flow": "pr_review", "pr": "https://github.com/acme/widgets/pull/7"})
+        r.start()
+        r.result("OK")
+    else:
+        r.goto(phase)
+    decision = fail(r, "pytest not installed")
+    assert decision["phase"] == phase and decision["options"] == ["retry"]
+    assert error_payload(r) == {"agent": agent, "mode": mode, "details": "pytest not installed"}
+    again = r.run()  # the pause is the stop: a call with no event returns it again
+    assert pauses(again, "agent_error") and again["question"] == decision["question"]
+
+
+# @spec ROUTE-ENV-009
+@pytest.mark.parametrize("escalation", [None, {}, {"details": ""}, {"details": ["a"]}, {"details": None}],
+                         ids=["no-escalation", "no-details", "empty", "list", "null"])
+def test_agent_error_without_details_shows_the_summary(r, escalation):
+    r.goto("DEV_FULL")
+    fields = {"summary": "the runner cannot start"}
+    if escalation is not None:
+        fields["escalation"] = escalation
+    decision = r.result("ERROR", **fields)
+    assert pauses(decision, "agent_error")
+    assert error_payload(r)["details"] == "the runner cannot start"
+    assert "the runner cannot start" in decision["question"]
+
+
+# @spec ROUTE-ENV-018
+def test_agent_error_question_names_agent_and_phase_and_holds_details_whole(r):
+    r.goto("DEV_FULL")
+    details = "  gh is not signed in.\n\nRun `gh auth login`, or choose:\n  (a) \"skip\" {it}\n  (b) wait\n" + "x" * 3000
+    question = fail(r, details)["question"]
+    assert "forge-dev" in question and "DEV_FULL" in question and details in question
+    assert error_payload(r)["details"] == details
+
+
+# @spec ROUTE-ENV-019
+@pytest.mark.parametrize("phase, commits", [("DEV_FULL", True), ("DEV_FULL", False), ("VERIFY_FINAL", False)],
+                         ids=["committing-with-commit", "committing", "non-committing"])
+def test_agent_error_changes_only_bookkeeping_pause_and_anchor(r, phase, commits):
+    r.patch(scope_manifest={"assigned": ["src/**"], "completed": [], "remaining": ["src/**"]})
+    r.goto(phase)
+    r.patch(anchors={"verifier_pass_sha": head(r.wt), "reviewer_pass_sha": head(r.wt)})
+    if commits:
+        r.spoke_commit({"src/a.py": "a\n"})
     before = r.state()
-    decision = r.result("ERROR", escalation={"details": "pytest not installed"})
-    assert stops(decision, "AGENT_ERROR") and "pytest not installed" in decision["detail"]
+    fail(r, scope={"completed": ["src/**"], "remaining": []})
     after = r.state()
     assert after["lifecycle"]["dispatched"] is None
-    assert (after["lifecycle"]["last_agent"], after["lifecycle"]["last_status"]) == ("forge-spec-writer", "ERROR")
-    for key in ["anchors", "scope_manifest", "blockers", "approvals", "council_decisions"]:
-        assert after[key] == before[key]
-    assert after["lifecycle"]["current_phase"] == before["lifecycle"]["current_phase"]
+    assert (after["lifecycle"]["last_agent"], after["lifecycle"]["last_status"]) == (PHASE_AGENT[phase][0], "ERROR")
+    if commits:
+        assert after["anchors"]["last_known_head_sha"] == head(r.wt)
+    for state in (before, after):
+        for key in ("awaiting", "dispatched", "last_agent", "last_status"):
+            state["lifecycle"].pop(key, None)
+        state["anchors"].pop("last_known_head_sha")
+    assert after == before
+
+
+# @spec ROUTE-ENV-019, ROUTE-ENV-007
+def test_commits_before_an_error_cost_no_reconcile(r):
+    r.goto("DEV_FULL")
+    r.spoke_commit({"src/a.py": "a\n"})
+    assert dispatches(retry(r), "forge-dev", "full")
+
+
+# @spec ROUTE-ENV-019, ROUTE-ENV-011
+def test_foreign_commit_in_a_failed_range_is_still_drift_at_the_retry(r):
+    r.goto("DEV_FULL")
+    anchor = r.state()["anchors"]["last_known_head_sha"]
+    r.spoke_commit({"src/a.py": "a\n"})
+    r.human_commit({"src/h.py": "h\n"})
+    r.spoke_commit({"src/b.py": "b\n"})
+    fail(r)
+    assert r.state()["anchors"]["last_known_head_sha"] == anchor
+    assert dispatches(r.user("retry"), "forge-verifier", "RECONCILE")
 
 
 # @spec ROUTE-ENV-010
@@ -3061,8 +3164,7 @@ def test_idea_026_every_propose_dispatch_uses_planner_propose_mode(study):
 # @spec ROUTE-IDEA-027
 def test_idea_027_every_idea_triage_recon_dispatch_uses_scout_idea_or_triage_mode(study):
     study.start()
-    assert stops(study.result("ERROR", escalation={"details": "boom"}), "AGENT_ERROR")
-    assert dispatches(study.run(), "forge-scout", MODE_OF[study.flow])
+    assert dispatches(retry(study), "forge-scout", MODE_OF[study.flow])
     assert dispatches(study.goto("RECON"), "forge-scout", MODE_OF[study.flow])
 
 
@@ -3652,11 +3754,6 @@ def note(text, awaiting="edit_window", phase="QA_SKEL"):
     return {"awaiting": awaiting, "phase": phase, "text": text}
 
 
-def error(r):
-    """Fail the outstanding dispatch, so the next call without an event runs the phase again."""
-    assert stops(r.result("ERROR", escalation={"details": "boom"}), "AGENT_ERROR")
-
-
 def reconcile(r):
     """Pass the outstanding RECONCILE dispatch."""
     return r.result("PASS", scope={"completed": [], "remaining": ["src/**"]})
@@ -3688,13 +3785,18 @@ def test_invocation_carries_user_notes(r):
     assert invoke["user_notes"] == []
 
 
-# @spec ROUTE-BUILD-003
-def test_spec_writer_mode_exceptions_for_repeat_and_drift(r):
+# @spec ROUTE-BUILD-003, ROUTE-ERR-001
+@pytest.mark.parametrize("how", ["call", "retry"])
+def test_spec_writer_mode_exceptions_for_repeat_and_drift(r, how):
     set_mode(r, repo_mode="LID", mode="collab")
     assert dispatches(r.goto("PLAN_S2"), "forge-spec-writer", "strict")
     assert mode_set(r.mode("collab-qa"), "collab-qa")
-    error(r)
-    assert dispatches(r.run(), "forge-spec-writer", "strict")  # repeated: the mode it had
+    if how == "call":
+        forget(r)
+        decision = r.run()
+    else:
+        decision = retry(r)
+    assert dispatches(decision, "forge-spec-writer", "strict")  # repeated: the mode it had
     drift(r)
     assert dispatches(r.run(), "forge-verifier", "RECONCILE")
     assert dispatches(reconcile(r), "forge-spec-writer", "strict")  # restored from a repeat
@@ -3818,8 +3920,7 @@ def test_user_notes_entries_are_never_changed_or_removed(r):
     r.user("approve", notes="add a test")  # the same text again is a new entry
     kept = user_notes(r)
     assert kept[0] == old and len(kept) == 2
-    error(r)
-    r.run()
+    retry(r, "use uv")
     r.result("PASS")
     drift(r)
     r.run()
@@ -3983,12 +4084,12 @@ def test_importable_function_returns_the_notes_refusal_without_changing_state(r)
 
 
 # @spec ROUTE-REPEAT-001
-@pytest.mark.parametrize("status", ["ERROR", "MERGE_BLOCKED"])
+@pytest.mark.parametrize("status", [None, "MERGE_BLOCKED"], ids=["nothing-outstanding", "MERGE_BLOCKED"])
 def test_call_without_event_repeats_mode_notes_and_context_refs(r, status):
     at_publish(r, "merge")
     set_invoke(r)
-    if status == "ERROR":
-        error(r)
+    if status is None:
+        forget(r)
     else:
         r.result(status, publish_target="merge", escalation={"details": "conflict"})
     decision = r.run()
@@ -4000,39 +4101,42 @@ def test_call_without_event_repeats_mode_notes_and_context_refs(r, status):
 def test_repeated_repair_takes_the_queue_heads_notes(r):
     r.goto("REPAIR", repair_queue=[item("forge-dev", "fix", None, ["q.md"])], resume_phase="VERIFY_FINAL")
     set_invoke(r, "stale", ["stale.md"])
-    error(r)
+    forget(r)
     assert carried(r.run()) == ("repair", "fix", ["q.md"])
 
 
-# @spec ROUTE-REPEAT-001
+# @spec ROUTE-ERR-001
 @pytest.mark.parametrize("answer, mode, notes", [("approve", "send", None), ("revise", "draft", "shorter")])
 def test_failed_report_repeats_its_mode_notes_and_draft(r, answer, mode, notes):
     at_report(r)
     assert pauses(r.result("REPORT_DRAFTED"), "report_approval")
     first = r.user(answer, notes=notes)
     assert dispatches(first, "forge-reporter", mode)
-    error(r)
-    again = r.run()
+    again = retry(r)
     assert dispatches(again, "forge-reporter", mode)
     assert carried(again) == carried(first)
 
 
 # @spec ROUTE-REPEAT-002
-def test_repeated_dispatch_has_new_id_head_base_and_current_scope_and_user_notes(r):
+@pytest.mark.parametrize("how", ["call", "retry"])
+def test_repeated_dispatch_has_new_id_head_base_and_current_scope_and_user_notes(r, how):
     r.patch(scope_manifest={"remaining": ["a/**"]})
     first = r.goto("DEV_FULL")["invoke"]
-    error(r)
+    if how == "call":
+        forget(r)
+    else:
+        fail(r)
     r.human_commit({"src/h.py": "h\n"})
     r.patch(anchors={"last_known_head_sha": head(r.wt)}, scope_manifest={"remaining": ["b/**"]},
             lifecycle={"user_notes": [note("later")]})
-    again = r.run()["invoke"]
+    again = (r.run() if how == "call" else r.user("retry"))["invoke"]
     assert again["dispatch_id"] != first["dispatch_id"]
     assert again["base_sha"] == head(r.wt) != first["base_sha"]
     assert again["assigned_scope"] == ["b/**"] and again["user_notes"] == [note("later")]
 
 
 # @spec ROUTE-REPEAT-003
-@pytest.mark.parametrize("how", ["repeat", "restore"])
+@pytest.mark.parametrize("how", ["repeat", "retry", "restore"])
 @pytest.mark.parametrize("target", ["COUNCIL", "DEV_FULL"])
 def test_repeated_or_restored_context_refs_list_each_file_once_in_order(r, target, how):
     with_task(r)
@@ -4043,8 +4147,10 @@ def test_repeated_or_restored_context_refs_list_each_file_once_in_order(r, targe
     refs = first["invoke"]["context_refs"]
     assert len(refs) > 1 and len(set(refs)) == len(refs)
     if how == "repeat":
-        error(r)
+        forget(r)
         assert r.run()["invoke"]["context_refs"] == refs
+    elif how == "retry":
+        assert retry(r)["invoke"]["context_refs"] == refs
     else:
         drift(r)
         assert dispatches(r.run(), "forge-verifier", "RECONCILE")
@@ -4062,15 +4168,18 @@ def test_drift_while_dispatched_takes_the_repeat_as_next_phase(r):
 
 
 # @spec ROUTE-REPEAT-005
-@pytest.mark.parametrize("how", ["repeat", "restore"])
+@pytest.mark.parametrize("how", ["repeat", "retry", "restore"])
 def test_guard_turning_a_repeat_into_verify_final_drops_notes_refs_and_mode(r, how):
     at_publish(r, "merge")
     set_invoke(r)
-    if how == "repeat":
-        error(r)
+    if how != "restore":
+        if how == "repeat":
+            forget(r)
+        else:
+            fail(r)
         r.human_commit({"src/h.py": "h\n"})
         r.patch(anchors={"last_known_head_sha": head(r.wt)})  # no drift, but the passes are stale
-        decision = r.run()
+        decision = r.run() if how == "repeat" else r.user("retry")
     else:
         drift(r)
         assert dispatches(r.run(), "forge-verifier", "RECONCILE")
@@ -4229,3 +4338,192 @@ def test_answer_with_refused_notes_is_event_invalid(r):
     at_manual_merge(r)
     unchanged_stop(r, lambda: r.user("done", notes="and X"), "EVENT_INVALID")
     assert pauses(r.run(), "manual_merge")
+
+
+# ------------------------------------------------------------------- agent errors
+
+
+# @spec ROUTE-ERR-001, ROUTE-LIMIT-006
+@pytest.mark.parametrize("failed, given, expected", [
+    ("keep this", "also X", "keep this\nalso X"), ("keep this", None, "keep this"), (None, "also X", "also X"),
+    ("", "also X", "also X"), (None, None, None), ("", None, None), ("keep this", "  \n ", "keep this"),
+])
+def test_retry_dispatches_with_the_failed_notes_then_the_users(r, failed, given, expected):
+    r.goto("DEV_FULL")
+    set_invoke(r, failed)
+    fail(r)
+    r.patch(lifecycle={"attempts": {"DEV_FULL": 3}})
+    decision = r.user("retry", notes=given)
+    assert dispatches(decision, "forge-dev", "full") and decision["phase"] == "DEV_FULL"
+    assert carried(decision) == ("full", expected, ["x.md"])
+    assert r.state()["lifecycle"]["attempts"]["DEV_FULL"] == 1
+    assert r.state()["lifecycle"]["awaiting"] is None and user_notes(r) == []
+
+
+# @spec ROUTE-ERR-001
+def test_retry_after_a_second_error_keeps_both_retries_notes(r):
+    r.goto("DEV_FULL")
+    retry(r, "first")
+    assert retry(r, "second")["invoke"]["notes"] == "first\nsecond"
+
+
+# @spec ROUTE-ERR-002
+@pytest.mark.parametrize("given, expected", [("also X", "fix\nalso X"), (None, "fix")])
+def test_retry_in_repair_appends_the_notes_to_the_queue_head(r, given, expected):
+    r.goto("REPAIR", repair_queue=[item("forge-dev", "fix", None, ["q.md"]), item("forge-qa", "later", None)],
+           resume_phase="VERIFY_FINAL")
+    decision = retry(r, given)
+    assert carried(decision) == ("repair", expected, ["q.md"]) and decision["phase"] == "REPAIR"
+    assert [i["notes"] for i in r.state()["lifecycle"]["repair_queue"]] == [expected, "later"]
+
+
+def failed_review(r):
+    r.patch(anchors={"verifier_pass_sha": head(r.wt)})
+    assert dispatches(r.goto("REVIEW_INTERNAL"), "forge-reviewer", "internal")
+    fail(r)
+
+
+# @spec ROUTE-ERR-003
+@pytest.mark.parametrize("how", ["stale-pass", "drift"])
+@pytest.mark.parametrize("given", ["check the parser", None])
+def test_notes_of_a_review_turned_into_verify_final_move_to_user_notes(r, how, given):
+    failed_review(r)
+    if how == "stale-pass":
+        r.patch(anchors={"verifier_pass_sha": None})
+        decision = r.user("retry", notes=given)
+    else:
+        drift(r)
+        assert dispatches(r.user("retry", notes=given), "forge-verifier", "RECONCILE")
+        decision = reconcile(r)
+    assert dispatches(decision, "forge-verifier", "VERIFY_FINAL") and decision["invoke"]["notes"] is None
+    entries = [{"awaiting": "agent_error", "phase": "REVIEW_INTERNAL", "text": given}] if given else []
+    assert user_notes(r) == entries and decision["invoke"]["user_notes"] == entries
+
+
+# @spec ROUTE-ERR-001, ROUTE-ERR-003
+def test_retried_review_with_a_current_pass_keeps_its_notes(r):
+    failed_review(r)
+    decision = r.user("retry", notes="check the parser")
+    assert dispatches(decision, "forge-reviewer", "internal") and decision["invoke"]["notes"] == "check the parser"
+    assert user_notes(r) == []
+
+
+# @spec ROUTE-ERR-004
+@pytest.mark.parametrize("phase", ["DEV_FULL", "REPAIR"])
+@pytest.mark.parametrize("answer", ["stash", "checkpoint"])
+def test_retry_over_a_dirty_tree_keeps_the_notes_exactly_once(r, phase, answer):
+    if phase == "REPAIR":
+        r.goto("REPAIR", repair_queue=[item("forge-dev", "keep this", None, ["x.md"])], resume_phase="VERIFY_FINAL")
+        mode = "repair"
+    else:
+        r.goto("DEV_FULL")
+        set_invoke(r)
+        mode = "full"
+    fail(r)
+    scratch = Path(r.wt, "scratch.txt")
+    scratch.write_text("dirty\n")
+    assert pauses(r.user("retry", notes="also X"), "dirty_tree")
+    if answer == "stash":
+        scratch.unlink()
+        decision = r.user(answer)
+    else:
+        r.human_commit({"scratch.txt": "dirty\n"}, "wip")
+        assert dispatches(r.user(answer), "forge-verifier", "RECONCILE")
+        decision = reconcile(r)
+    assert dispatches(decision, "forge-dev", mode) and decision["phase"] == phase
+    assert carried(decision) == (mode, "keep this\nalso X", ["x.md"])
+
+
+# @spec ROUTE-ERR-005
+@pytest.mark.parametrize("mode", MODES)
+def test_mode_switch_leaves_agent_error_pending(r, mode):
+    r.goto("DEV_FULL")
+    fail(r)
+    before = r.state()["lifecycle"]
+    assert mode_set(r.mode(mode), mode)
+    assert r.state()["lifecycle"] == before
+    assert pauses(r.run(), "agent_error")
+
+
+# @spec ROUTE-DRIFT-016, ROUTE-ERR-001
+def test_restored_retry_keeps_its_planning_mode(r):
+    set_mode(r, repo_mode="LID", mode="collab")
+    assert dispatches(r.goto("PLAN_S2"), "forge-spec-writer", "strict")
+    fail(r)
+    assert mode_set(r.mode("collab-qa"), "collab-qa")
+    drift(r)
+    assert dispatches(r.user("retry", notes="use the old name"), "forge-verifier", "RECONCILE")
+    decision = reconcile(r)
+    assert dispatches(decision, "forge-spec-writer", "strict") and decision["invoke"]["notes"] == "use the old name"
+
+
+def at_ci_rerun(r):
+    raise_blocker(r, "CI_FAILED", "CI_WATCH")
+    r.patch(config={"mode": "collab"})
+    approve_ruling(r, ruling([]))
+
+
+def at_reporter_send(r):
+    at_report(r)
+    r.result("REPORT_DRAFTED")
+    r.user("approve")
+
+
+def at_pr_fetch(r):
+    r.patch(identity={"flow": "pr_review", "pr": "https://github.com/acme/widgets/pull/7"})
+    r.start()
+
+
+NOTELESS = [
+    (lambda r: at_publish(r, "push"), "forge-publisher", "push"),
+    (lambda r: at_publish(r, "merge"), "forge-publisher", "merge"),
+    (at_reporter_send, "forge-reporter", "send"),
+    (lambda r: r.goto("CI_WATCH"), "forge-scout", "CI_WATCH"),
+    (at_ci_rerun, "forge-scout", "CI_RERUN"),
+]
+NOTED = [
+    (at_report, "forge-reporter", "draft"),
+    (lambda r: r.goto("RECON"), "forge-scout", "PRE_PLAN"),
+    (at_pr_fetch, "forge-scout", "PR_FETCH"),
+    (lambda r: r.run({"type": "start"}), "forge-planner", "shape"),
+    (lambda r: r.start(), "forge-spec-writer", "naive"),
+    (lambda r: r.goto("QA_FULL"), "forge-qa", "full"),
+    (lambda r: r.goto("DEV_FULL"), "forge-dev", "full"),
+    (lambda r: r.goto("VERIFY_FINAL"), "forge-verifier", "VERIFY_FINAL"),
+    (lambda r: raise_blocker(r, "TESTS_FAILED", "VERIFY_FINAL"), "forge-council", "TESTS_FAILED"),
+]
+
+
+# @spec ROUTE-NOTE-014, ROUTE-NOTE-013, ROUTE-NOTE-011, ROUTE-PAUSE-002
+@pytest.mark.parametrize("setup, agent, mode", NOTELESS, ids=[f"{a}-{m}" for _, a, m in NOTELESS])
+def test_retry_of_an_agent_that_cannot_act_on_notes_refuses_them(r, setup, agent, mode):
+    setup(r)
+    fail(r)
+    assert (error_payload(r)["agent"], error_payload(r)["mode"]) == (agent, mode)
+    state = r.state()
+    message = load_module("next_step").notes_refusal(state, "retry")
+    assert isinstance(message, str) and "without notes" in message and state == r.state()
+    before = r.sp.read_bytes()
+    decision = r.user("retry", notes="also X")
+    assert stops(decision, "EVENT_INVALID") and decision["detail"] == message
+    assert r.sp.read_bytes() == before
+    assert dispatches(r.user("retry", notes="  "), agent, mode)
+
+
+# @spec ROUTE-NOTE-014, ROUTE-NOTE-013
+@pytest.mark.parametrize("setup, agent, mode", NOTED, ids=[f"{a}-{m}" for _, a, m in NOTED])
+def test_retry_of_every_other_agent_accepts_notes(r, setup, agent, mode):
+    setup(r)
+    fail(r)
+    assert load_module("next_step").notes_refusal(r.state(), "retry") is None
+    decision = r.user("retry", notes="also X")
+    assert dispatches(decision, agent, mode) and decision["invoke"]["notes"].endswith("also X")
+
+
+# @spec ROUTE-PAUSE-002, ROUTE-NOTE-012
+def test_invalid_answer_to_agent_error_changes_nothing(r):
+    r.goto("DEV_FULL")
+    fail(r)
+    unchanged_stop(r, lambda: r.user("stop"), "EVENT_INVALID")
+    unchanged_stop(r, lambda: r.user("retry", awaiting="attempt_limit"), "EVENT_INVALID")
+    assert r.user("stop", notes="x")["detail"] == r.user("stop")["detail"]
