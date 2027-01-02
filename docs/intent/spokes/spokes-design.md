@@ -50,7 +50,7 @@ The guard (guard design) confines every spoke's file writes and shell commands; 
 
 ### Human-authored code
 
-Before changing an existing file, `forge-qa` and `forge-dev` run `verify_gate.py human-lines --agent <self>` on it. When the change needs protected human-authored lines, the spoke does not make it: it commits any valid progress, runs `human-lines` again at that `HEAD`, and returns `HUMAN_CODE_CHANGE_REQUESTED` with the paths and line ranges as they stand at its own final `HEAD`, which is the `head_sha` the approval is recorded against. After the user approves, the same phase is dispatched again with the approval ID in `notes`, and `human-lines` no longer reports the approved lines. After the user rejects, the phase is dispatched again with the user's notes; when the work cannot be done without those lines, the spoke returns `ERROR` saying so, and the workstream stops for the user.
+Before changing an existing file, `forge-qa` and `forge-dev` run `verify_gate.py human-lines --agent <self>` on it. When the change needs protected human-authored lines, the spoke does not make it: it commits any valid progress, runs `human-lines` again at that `HEAD`, and returns `HUMAN_CODE_CHANGE_REQUESTED` with the paths and line ranges as they stand at its own final `HEAD`, which is the `head_sha` the approval is recorded against. After the user approves, the same phase is dispatched again with the approval ID in `notes`, and `human-lines` no longer reports the approved lines. After the user rejects, the phase is dispatched again with the user's notes; when the work cannot be done without those lines, the spoke returns `ERROR` saying so, and the workstream pauses for the user.
 
 The spec writer needs no such check: its commits are exempt from the human-code rule (gates design). The planner commits nothing.
 
@@ -102,11 +102,15 @@ A run stopped at the limit (`TIMED_OUT`) has no verdict:
 
 A suite is never split into parts to fit the limit: the parts' results are not the suite's. `LOST` also returns `ERROR` naming the log, because the tests may still be going with nothing left to stop them.
 
-No Forge command changes `config.test_command` during a workstream, so after the `ERROR` the user edits it in `state.json` by hand.
+No Forge command changes `config.test_command` during a workstream, so after the `ERROR` the user edits it in `state.json` by hand and then answers `retry`.
 
 ### Statuses
 
-Each leaf lists the statuses its role returns. Every spoke may also return `ERROR` with `escalation.details` when it cannot do its job at all; the router stops on it.
+Each leaf lists the statuses its role returns. Every spoke may also return `ERROR` with `escalation.details` when it cannot do its job at all. The router pauses on it and shows the user the details, so they say what went wrong and, when only the user can settle it, what the user has to choose or do.
+
+### A retry after an error
+
+When the user answers `retry`, the same role and mode is dispatched again with the failed dispatch's `notes`, which may now end with the user's own text (router design, *Repeated Dispatches*). Whatever its role and mode, the spoke applies that text beyond the notes before it, and holds to it where the two conflict. The text gives no right to cross a write boundary, to change protected human-authored lines, or to report as passed a check that failed. Commits the failed dispatch made are in the branch, and the spoke builds on them.
 
 ## Agent Profiles
 
@@ -141,6 +145,7 @@ The profile's body is short: "You are `forge-<role>`. Follow the `forge-spoke` s
 | Claude Code's 600000 ms in the shared skill | Named as an example | Neutral wording only, with the value in the Claude agent profiles | An agent acts on a number more surely than on "the longest allowed", and three profiles can drift apart. It is an accepted exception to the HLD's rule that `reference/` holds no Claude-specific content. |
 | How a spoke reads text it relies on | The file-read tool, with long command output saved to a file first | Any command, then fetch the full text when it arrives shortened; a proxy's own retrieval tool in the profiles; a script that prints a file in small parts | The file-read tool is in every profile and its result arrives whole by default. An agent can miss that a text was shortened, a retrieval tool ties Forge to one proxy, and a script's output is shell output that can be shortened too. |
 | Claims about reading | None in the `summary` | A ban on false claims only; `finish` checking the transcript, or the words of the `summary` | Agents have broken a ban on false claims while trying to account for a read. A transcript does not show what reached the agent, and matching words is guesswork. |
+| Where the rule for a retry's notes is | Once, in the shared contract | In each role's skill | Any role in any mode can fail, and the rule is the same for all of them. |
 | Which spoke acts on a request | Each spoke judges it from the text, its role, and its mode, and reports what it did | The router or the Hub addresses each request to a role; a required envelope field per request | Free text rarely names a role, and an address chosen wrongly hides the request from the agent it is for. A field shows only that a line was written, not that the request was met, which the verifier checks from the repository. |
 
 ## Open Questions & Future Decisions

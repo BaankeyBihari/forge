@@ -83,7 +83,7 @@ While the pull request is open, or when none counts, the first row that applies 
 | Checks | Return |
 |---|---|
 | A run needs the user | `ERROR` naming the run, because only the user can release it |
-| Any still unfinished after 60 minutes of rounds | `ERROR` saying which are in progress; resuming the workstream watches again |
+| Any still unfinished after 60 minutes of rounds | `ERROR` saying which are in progress; the user's `retry` watches again |
 | Any failed | `CI_FAILED` |
 | All passed | `CI_GREEN` |
 
@@ -130,7 +130,7 @@ Finds every run for `HEAD` whose latest attempt failed (*Failed runs of a commit
 | Deciding that nothing will run | No active workflow, no check on `HEAD`, and no check on the base branch's latest commit or the latest merged pull request | No active workflow and no check yet; a short fixed wait; reading each workflow's triggers | An external service leaves no trace in the repository before it reports, so without the history a repository that has only SonarCloud looks like one with no CI. The merged pull request shows checks that run only on pull requests. A fixed wait is neither immediate nor long enough for a slow service. |
 | Evidence that a check exists | Check runs and commit statuses | Check suites | GitHub can open a suite for any installed app that may write checks, and some stay queued forever without a check run. |
 | A known check missing from `HEAD` | Waited for within the 5 minutes, before the checks are judged | Judge as soon as the checks present have finished; wait until it reports | A fast check would give `CI_GREEN`, which closes the workstream without asking, before a slower service has registered. A check that no longer runs must not block the verdict for good. |
-| Merged or closed pull request without a full pass | `CI_NONE`, with the reason in its summary | `CI_GREEN`; `CI_FAILED`; `ERROR`; a status and pause of its own | `CI_GREEN` would report unfinished checks as passed, `CI_FAILED` would start repairs on a finished pull request, and `ERROR` would stop the same way on every resume. A new status would offer the same two choices as `ci_none`: close, or watch again. |
+| Merged or closed pull request without a full pass | `CI_NONE`, with the reason in its summary | `CI_GREEN`; `CI_FAILED`; `ERROR`; a status and pause of its own | `CI_GREEN` would report unfinished checks as passed, `CI_FAILED` would start repairs on a finished pull request, and `ERROR` would fail the same way on every retry. A new status would offer the same two choices as `ci_none`: close, or watch again. |
 | Source of external checks | `gh pr checks` with a pull request, the commit's check runs and statuses without one | The commit's check runs and statuses always | `gh pr checks` gives check runs and statuses as one list with one set of outcomes, and marks which belong to a workflow. The commit read covers a workstream whose report was skipped. |
 | Failure extract | Shortest decisive excerpt per failed step | The full log | The council's debugger panel needs the failure, not the noise around it. |
 

@@ -15,7 +15,7 @@ The personas' raw output stays inside the council's own subagent context; the Hu
 
 - `invoke.panel` — the personas to convene, chosen by the router per blocker kind.
 - `context_refs[0]` — `council/<blocker id>.json`: the blocker's kind, raising agent, phase, details (a string from a spoke; `{findings: [...]}` from the commit gate), and the raising dispatch's `notes`. When a ruling runs the blocked dispatch again, that dispatch receives those `notes` followed by the chosen option's `delta` (router design), so a `delta` states only what changes. Later entries are the `context_refs` of the dispatch that raised the blocker.
-- `notes` — the user's reasons after rejecting an earlier ruling for the same blocker.
+- `notes` — what the user said about this blocker: their reasons after rejecting an earlier ruling, their text with a retry after the council returned `ERROR`, or both. The council weighs all of it, and takes it as a rejection only where the text says so.
 - `user_notes` — the user's requests that stay with the workstream (spokes design, *The user's requests*). The options keep to them, except one that sets a request aside and says so.
 
 ## Procedure
