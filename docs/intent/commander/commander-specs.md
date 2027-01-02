@@ -167,7 +167,7 @@ Specs in the sections from *Identity* onward describe the Commander skill's proc
 
 ## Pauses
 
-- [D] **CMD-PAUSE-001**: When the router pauses with `plan_approval`, `council_signoff`, `findings_signoff`, `human_code_approval`, `publish_approval`, `report_approval`, `promotion`, `ci_none`, `dirty_tree`, or `attempt_limit`, the Commander shall ask the user with `AskUserQuestion` and route the answer.
+- [D] **CMD-PAUSE-001**: When the router pauses with `plan_approval`, `council_signoff`, `findings_signoff`, `human_code_approval`, `publish_approval`, `report_approval`, `promotion`, `ci_none`, `agent_error`, `dirty_tree`, or `attempt_limit`, the Commander shall ask the user with `AskUserQuestion` and route the answer.
 - [D] **CMD-PAUSE-002**: When the router pauses with `edit_window` or `manual_merge`, the Commander shall show the question and what the user should do, and end its turn without asking.
 - [D] **CMD-PAUSE-003**: When routing an answer returns a pause of the same kind, other than a `publish_approval` whose payload has `refused`, the Commander shall show the router's question and end its turn.
 - [D] **CMD-PAUSE-004**: The Commander shall route every answer as the event written by `forge_hub.py answer`, writing any notes to a file with the file-write tool and passing it as `--notes-file`.
@@ -182,6 +182,8 @@ Specs in the sections from *Identity* onward describe the Commander skill's proc
 - [D] **CMD-PAUSE-019**: When the user asks an agent for something along with an answer at any pause, the Commander shall pass the request, in the user's own words, as that answer's notes, at an `edit_window` taking as notes everything the message asks for beyond saying the work is done.
 - [D] **CMD-PAUSE-020**: When `forge_hub.py answer` returns `NOTES_REFUSED`, the Commander shall show the `detail` and ask the pause's question again, and send the answer without the notes only when the user says so.
 - [D] **CMD-PAUSE-021**: When the user asks an agent for something while no pending pause can carry it, the Commander shall say that the request has not been passed on and give it as notes with the next answer that can carry it.
+- [D] **CMD-PAUSE-022**: When presenting `agent_error`, the Commander shall show the router's question whole and offer three choices: retry, sending `retry` without notes; retry with notes, asking for the notes and sending `retry` with them; and leave it.
+- [D] **CMD-PAUSE-023**: When the user chooses to leave an `agent_error` pause, the Commander shall route nothing, say that `/forge` shows the pause again, and end the loop.
 - [D] **CMD-PAUSE-013**: When presenting `report_approval`, the Commander shall show the drafted text from the `report` of the envelope in the pause's `context_refs` whole: `title` and `body` for an issue, the target `issue` and `body` for a comment, and the pull request or review fields otherwise.
 - [D] **CMD-PAUSE-014**: When presenting `report_approval` in an idea or triage workstream, the Commander shall offer `approve` (send the draft), `revise` (the reporter rewords the draft), and `replan` (the planner reworks the proposal, then a new draft follows).
 - [D] **CMD-PAUSE-015**: When presenting `promotion`, the Commander shall show the pause's question, which names `lifecycle.report_url`, as the issue filed or the comment posted and offer `promote` (close the study and start a build workstream for the issue with the proposal as its task) and `close`.
