@@ -65,7 +65,7 @@ When a text still arrives shortened (words dropped, or a marker in place of text
 
 A spoke that finds only after doing work from a text that the text was shortened reads it in full, compares it with that work, committed or not, corrects what is wrong, and only then writes its envelope.
 
-The `summary` reports the work and says nothing about how a text was read: not that it was shortened, retrieved, or read whole. Nobody needs that sentence, and a spoke that does not write it cannot write it falsely. An `ERROR` does name the text that could not be read, and neither its `escalation.details` nor the reply to the Hub claims a read that did not happen. All of this is instruction: no script can check what an agent read.
+The `summary` reports the work and says nothing about how a text was read: not that it was shortened, retrieved, or read whole. Nobody needs that sentence, and a spoke that does not write it cannot write it falsely. An `ERROR` returned because a text stayed shortened does name that text, in its `escalation.details` and optionally its `summary`; neither its `escalation.details` nor the reply to the Hub claims a read that did not happen. All of this is instruction: no script can check what an agent read.
 
 ### The user's requests
 
