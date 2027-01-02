@@ -24,7 +24,8 @@ Every spec here other than SPOKE-SCOUT-GH-002 describes what the `forge-scout` s
 ## Files
 
 - [D] **SPOKE-SCOUT-FILE-001**: The `forge-scout` skill shall tell the scout to write each file of its mode whole, replacing any file of the same name an earlier dispatch left in `scout/`.
-- [D] **SPOKE-SCOUT-FILE-002**: The `forge-scout` skill shall tell the scout, when a `gh` command exits non-zero other than with a `gh pr checks` outcome GH-RULE-009 counts as a result (checks pending, or none reported), to return `ERROR` with `gh`'s message and leave no file written in part.
+- [D] **SPOKE-SCOUT-FILE-002**: The `forge-scout` skill shall tell the scout, when a `gh` command exits non-zero other than with a `gh pr checks` outcome GH-RULE-009 counts as a result (checks pending, or none reported), to return `ERROR` with `gh`'s message and leave no file written in part, deleting one the failed command has begun.
+- [D] **SPOKE-SCOUT-FILE-003**: While in mode `PRE_PLAN`, `TRIAGE`, `IDEA`, or `PR_FETCH`, the `forge-scout` skill shall tell the scout to save each read of an issue, an issue's timeline, a pull request, or search results to a file in the session scratchpad without printing it, in the operation's text form where it has one, and to work from that file, opened with its file-read tool.
 
 ## GitHub commands
 
